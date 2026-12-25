@@ -151,6 +151,8 @@ data class State(
     val toDo: List<String> = emptyList(),
     /** Labs: no colors on the whole phone during a lock. See [Gray]. */
     val gray: Boolean = false,
+    /** Those of [dismissed] that locked the phone and were ended early. The others wait because they were set up in the middle of their hours. */
+    val ended: Set<String> = emptySet(),
 ) {
     val locked get() = reasons.isNotEmpty()
     /** Locked, or in a timed unlock that will lock again. */
@@ -309,7 +311,7 @@ data class State(
     /** Stays until a key ends it or a mode's own times begin: [reconcile] works out when. Up to 0.11 it could have a set time, so one like that may still be running. */
     fun lock(now: Long, mode: String = selected) = copy(reasons = listOf(Reason(MANUAL, BY_HAND, null, mode(mode).id)) + reasons, lockedAt = now, selected = mode)
 
-    fun unlock() = copy(reasons = emptyList(), lockedAt = 0, waitUntil = 0, dismissed = dismissed + reasons.map { it.id } - MANUAL)
+    fun unlock() = copy(reasons = emptyList(), lockedAt = 0, waitUntil = 0, dismissed = dismissed + reasons.map { it.id } - MANUAL, ended = ended + reasons.map { it.id } - MANUAL)
 
     /** Unlocks for [DEFAULT_UNLOCK] minutes. Staying unlocked longer has to be chosen: see [chooseUnlock]. */
     fun unlockForNow(now: Long) = if (!locked) this else unlock().copy(
@@ -318,10 +320,10 @@ data class State(
 
     /** Changes the unlock just started to [minutes], counted from the tap, or to no limit. */
     fun chooseUnlock(minutes: Int?) =
-        copy(pause = if (minutes == null) null else pause?.let { it.copy(until = it.until + (minutes - DEFAULT_UNLOCK) * 60_000L) })
+        if (minutes == null) copy(pause = null, ended = ended + pause?.ids.orEmpty()) else copy(pause = pause?.let { it.copy(until = it.until + (minutes - DEFAULT_UNLOCK) * 60_000L) })
 
     private fun resume(now: Long) = pause?.let { p ->
-        copy(pause = null, dismissed = dismissed - p.ids, reasons = listOfNotNull(p.manual?.takeIf { it.until == null || it.until > now }))
+        copy(pause = null, dismissed = dismissed - p.ids, ended = ended - p.ids, reasons = listOfNotNull(p.manual?.takeIf { it.until == null || it.until > now }))
     } ?: this
 
     /** The locks a timed unlock is holding off, leaving out surprise ones that began since: those stay a surprise. */
@@ -373,7 +375,15 @@ data class State(
     }
 
     /** Starts them after all, so that they end when the schedule does. */
-    fun startReady(now: Long, zone: ZoneId) = copy(dismissed = dismissed - ready(now, zone).mapNotNull { due(it, now, zone) }.toSet()).reconcile(now, zone)
+    fun startReady(now: Long, zone: ZoneId) = start(ready(now, zone), now, zone)
+    fun start(which: List<Schedule>, now: Long, zone: ZoneId) = copy(dismissed = dismissed - which.mapNotNull { due(it, now, zone) }.toSet()).reconcile(now, zone)
+
+    /** The one of [held] that belongs to [mode]: why it isn't locking, although it's time for it. */
+    fun waiting(mode: Mode, now: Long, zone: ZoneId) = held(now, zone).find { it in automatic && this.mode(it.mode).id == mode.id }
+    fun endedEarly(s: Schedule, now: Long, zone: ZoneId) = due(s, now, zone) in ended
+
+    /** When a mode paused as a whole goes on, or null if it isn't. */
+    fun pausedUntil(mode: Mode, now: Long) = (times(mode).map { it.offUntil } + devices(mode).map { it.offUntil }).distinct().singleOrNull()?.takeIf { it > now }
 
     /** The same, but with time left to change things first. */
     fun startSoon(now: Long, zone: ZoneId) = ready(now, zone).mapNotNull { due(it, now, zone) }.toSet().let { ids ->
@@ -384,9 +394,9 @@ data class State(
     fun deviceModes(now: Long) = if (keys.isEmpty() || autoOff) emptyList() else otherCars.filter { it.on(now) }.map { mode(it.mode) }.filter { it.filled }
 
     /** The next lock at a set time, and the mode it uses. Surprise ones are never given away. */
-    fun nextFixed(now: Long, zone: ZoneId): Pair<Mode, Long>? {
+    fun nextFixed(now: Long, zone: ZoneId, of: Mode? = null): Pair<Mode, Long>? {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return automatic.filter { !it.random }.outingsFirst().flatMap { s ->
+        return automatic.filter { !it.random && (of == null || mode(it.mode).id == of.id) }.outingsFirst().flatMap { s ->
             // One switched off can come back in the middle of its hours.
             (s.once?.let(::listOf) ?: (-1L..MAX_DAYS_OFF + 7L).map(today::plusDays)).flatMap { s.blocksOn(it, zone) }.filter { it.end > s.offUntil }
                 .map { maxOf(it.start, s.offUntil) }.filter { it > now }.map { mode(s.mode) to it }
@@ -419,6 +429,9 @@ data class State(
 
     /** Whether no app is allowed right now, as in Hideaway. */
     val hideaway get() = main.any { mode(it.mode).everything }
+
+    /** Above the list of allowed apps on the island: "Outside apps". Headphones and overlapping locks have no name that fits. */
+    val appsLabel get() = main.map { mode(it.mode) }.distinct().singleOrNull()?.takeIf { it.id != LISTENING }?.let { "${it.name.replace(SAYS_MODE, "")} apps" } ?: "Allowed apps"
 
     /** The connected devices that lock the phone or open more apps. */
     val lockCauses get() = devices.filter { it in main || it in adding }.map { it.label }
@@ -453,12 +466,12 @@ data class State(
     }
 
     /** Unlocks for good. Without a key the next schedule would only lock you out again, so those go off too. */
-    private fun endWait() = copy(reasons = emptyList(), dismissed = emptySet(), pause = null, lockedAt = 0, waitUntil = 0, autoOff = true)
+    private fun endWait() = copy(reasons = emptyList(), dismissed = emptySet(), ended = emptySet(), pause = null, lockedAt = 0, waitUntil = 0, autoOff = true)
 
     /** Brings the lock in line with the clock and the connected cars. */
     fun reconcile(now: Long, zone: ZoneId): State {
         // The one rule behind every way of locking: without a key there would be no way out, so there is no lock.
-        if (keys.isEmpty()) return copy(reasons = emptyList(), dismissed = emptySet(), pause = null, lockedAt = 0, waitUntil = 0)
+        if (keys.isEmpty()) return copy(reasons = emptyList(), dismissed = emptySet(), ended = emptySet(), pause = null, lockedAt = 0, waitUntil = 0)
         if (waitUntil != 0L && now >= waitUntil) return endWait()
         if (schedules.any { it.over(now, zone) }) return copy(schedules = schedules.filter { !it.over(now, zone) }).reconcile(now, zone)
         val end = pause?.manual?.let { handOver(it, now, zone) }
@@ -476,13 +489,13 @@ data class State(
         val due = wanted.filter { it.id !in still }
         val byHand = reasons.filter { it.id == MANUAL && (it.until == null || it.until > now) && !(it.byHand && due.any { d -> d.label == SCHEDULED || d.label == OUTING }) }
         val next = if (pause != null) emptyList() else byHand.map { handOver(it, now, zone) } + due
-        return copy(reasons = next, dismissed = still, lockedAt = if (next.isEmpty()) 0 else if (locked) lockedAt else now)
+        return copy(reasons = next, dismissed = still, ended = ended intersect still, lockedAt = if (next.isEmpty()) 0 else if (locked) lockedAt else now)
     }
 
     fun toJson(): String = JSONObject()
         .put("lockedAt", lockedAt)
         .put("reasons", JSONArray(reasons.map(::json)))
-        .put("dismissed", JSONArray(dismissed.sorted()))
+        .put("dismissed", JSONArray(dismissed.sorted())).put("ended", JSONArray(ended.sorted()))
         .put("pause", pause?.let { JSONObject().put("until", it.until).put("manual", it.manual?.let(::json)).put("ids", JSONArray(it.ids.sorted())) })
         .put("modes", JSONArray(modes.map(::json)))
         .put("driving", json(driving)).put("drivingOffUntil", drivingOffUntil).put("drivingFilled", drivingFilled)
@@ -529,7 +542,7 @@ data class State(
             }
             return State(
                 reasons = o.objects("reasons", ::reason),
-                dismissed = o.strings("dismissed"),
+                dismissed = o.strings("dismissed"), ended = o.strings("ended"),
                 pause = o.optJSONObject("pause")?.let { Pause(it.getLong("until"), it.optJSONObject("manual")?.let(::reason), it.strings("ids")) },
                 lockedAt = o.getLong("lockedAt"),
                 // Up to 0.10 a tag was called a key.

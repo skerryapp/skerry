@@ -40,6 +40,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
@@ -66,16 +70,16 @@ fun LockTheme(content: @Composable () -> Unit) = MaterialTheme(
 ) { Surface(Modifier.fillMaxSize(), color = Ink, content = content) }
 
 @Composable
-fun Dial(locked: Boolean, modifier: Modifier = Modifier) {
+fun Dial(locked: Boolean, modifier: Modifier = Modifier, size: Dp = 126.dp) {
     val ring by animateColorAsState(if (locked) Accent else Panel, label = "ring")
     Box(
-        Modifier.size(126.dp).clip(CircleShape).then(modifier).background(colorResource(R.color.icon_sky).copy(alpha = if (locked) 1f else 0.7f)).border(4.dp, ring, CircleShape),
+        Modifier.size(size).clip(CircleShape).then(modifier).background(colorResource(R.color.icon_sky).copy(alpha = if (locked) 1f else 0.7f)).border(4.dp, ring, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Image(
             painterResource(R.drawable.ic_launcher_fg), if (locked) "Locked" else "Unlocked",
             // The launcher icon fills only the middle two thirds of its drawing.
-            Modifier.requiredSize(189.dp), alpha = if (locked) 1f else 0.7f,
+            Modifier.requiredSize(size * 1.5f), alpha = if (locked) 1f else 0.7f,
         )
     }
 }
@@ -143,7 +147,7 @@ fun LockUi(a: MainActivity) {
                 Screen.EDIT_SCHEDULE -> a.editing?.let { EditSchedule(a, it, state) }
                 Screen.LISTENING -> Apps(a, state.listening, state)
                 Screen.BACKUP -> BackupScreen(a)
-                Screen.LICENSES -> LicensesScreen()
+                Screen.LICENSES -> LicensesScreen(a)
                 Screen.CONTACT -> ContactPage(a, state)
                 Screen.ABOUT -> AboutPage()
                 Screen.EMERGENCY -> EmergencyPage(a, state)
@@ -194,25 +198,38 @@ private fun Home(a: MainActivity, state: State) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val off = if (ready) state.offLabel(SteadyClock.now(), Repo.zone()) else null
+        val pauses = state.pausesLabel(SteadyClock.now(), Repo.zone())
+        // A little smaller when there is more to say, so that everything still fits without scrolling.
         Dial(state.locked, if (state.locked || !ready) Modifier else Modifier.combinedClickable(
             onLongClickLabel = "Lock", onLongClick = { a.report(Repo.lockNow()) }, onClick = { a.message = "Keep holding to lock your phone." },
-        ))
+        ), if (off == null && pauses == null) 126.dp else 96.dp)
         Text(if (state.locked) "Locked" else "Unlocked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        // Before the ways to lock, as it says what they start.
+        off?.let { Text(it.wholeTimes(), color = Accent, textAlign = TextAlign.Center) }
+        val about = when {
+            state.locked -> "Your phone has been locked for ${elapsed(state.lockedAt)}."
+            state.pause != null -> relockLabel(state.through(state.paused(SteadyClock.now(), Repo.zone())), state.pause.until) + " " + state.waysTo("lock now")
+            off != null -> state.waysTo("start it now")
+            ready -> state.waysTo("lock${if (handUntil != null || byHand.size == 1) " in\n${byHand.joinToString(" and ") { it.spoken }}" else ""}${handUntil?.let { " until ${clock(it)}" }.orEmpty()}")
+            state.keys.isEmpty() -> "Nothing locks until you add a tag."
+            state.noMode -> "Almost ready."
+            blockerOn && state.onlyDevices -> "Locks by itself while your device is connected."
+            blockerOn -> "${state.current.spoken} has no apps chosen yet."
+            else -> "One more step before it can lock."
+        }
+        // Tapping the sentence scans, as the QR code is one of the ways in it.
+        val scans = SCAN_WAY.takeIf { ready && !state.locked && it in about }
         Text(
-            when {
-                state.locked -> "Your phone has been locked for ${elapsed(state.lockedAt)}."
-                state.pause != null -> relockLabel(state.through(state.paused(SteadyClock.now(), Repo.zone())), state.pause.until) + " Tap your tag or hold the icon to lock now."
-                ready -> "Tap your tag or hold the icon to lock${if (handUntil != null || byHand.size == 1) " in\n${byHand.joinToString(" and ") { it.spoken }}" else ""}${handUntil?.let { " until ${clock(it)}" }.orEmpty()}."
-                state.keys.isEmpty() -> "Nothing locks until you add a tag."
-                state.noMode -> "Almost ready."
-                blockerOn && state.onlyDevices -> "Locks by itself while your device is connected."
-                blockerOn -> "${state.current.spoken} has no apps chosen yet."
-                else -> "One more step before it can lock."
-            }, color = Muted, textAlign = TextAlign.Center,
+            buildAnnotatedString {
+                append(about)
+                scans?.let { about.indexOf(it).let { at -> addStyle(SpanStyle(Accent, textDecoration = TextDecoration.Underline), at, at + SCAN_WAY.length) } }
+            }, if (scans == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Scan your QR code", onClick = a::scan).heightIn(min = 48.dp), color = Muted, textAlign = TextAlign.Center,
         )
         if (state.locked) Text(state.lockLine.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
         else if (blockerOn) {
             val now by produceState(SteadyClock.now(), a.refresh) { while (true) { value = SteadyClock.now(); delay(10_000) } }
+            pauses?.let { Text(it.wholeTimes(), color = Muted, textAlign = TextAlign.Center) }
             nextLabel(state, now, Repo.zone())?.let { Text(it.wholeTimes(), color = Accent, textAlign = TextAlign.Center) }
         }
         val clock by produceState(SteadyClock.note(), a.refresh) { while (true) { value = SteadyClock.note(); delay(10_000) } }
@@ -220,7 +237,7 @@ private fun Home(a: MainActivity, state: State) {
         state.lockCauses.forEach { Text(it, color = Muted) }
         if (state.waitUntil != 0L) Text("Lost tag: ${waitLabel(state.waitUntil)}", color = Accent, textAlign = TextAlign.Center)
         a.message?.let { Text(it, color = Accent, textAlign = TextAlign.Center) }
-        if (state.keys.any { it.printed }) TextButton(onClick = a::scan) { Text("Scan your QR code") }
+        if (state.locked && state.keys.any { it.printed }) TextButton(onClick = a::scan) { Text("Scan your QR code") }
 
         if (!state.locked) MissedCard()
         InviteCard(a, state)
@@ -256,7 +273,7 @@ private fun Home(a: MainActivity, state: State) {
         }
 
         if (blockerOn && state.keys.isEmpty()) Card(
-            "Add your first tag", WHAT_TAG, "Add your first tag", a::startPairing,
+            "Add your first tag", WHAT_TAG, "Add your first tag", a::startPairing, "Print a QR code", a::makeCode,
         )
         if (blockerOn && state.keys.isNotEmpty() && state.noMode) Card(
             "Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed.", "Pick a mode", { a.screen = Screen.SUGGEST },
@@ -370,7 +387,7 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
     )
     Row2("Backup blocker", if (remember(a.refresh) { Backup.ready(a) }) "On" else "Off", "Keeps blocking if Android switches the main one off.") { a.message = null; a.screen = Screen.BACKUP }
     Heading("Tags and look")
-    Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "The tags that lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
+    Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "And QR codes, to lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
     Row2("Quick Settings button", if (remember(a.refresh) { Repo.tileAdded }) "On" else "Add", "Lock from the panel you swipe down.") { a.addTile() }
     AppearanceRow()
     Heading("Setup and files")
@@ -532,7 +549,7 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
     val devices = state.devices(mode)
     val offs = times.map { it.offUntil } + devices.map { it.offUntil }
     // Paused as a whole, or else only a part of it, which then says so itself.
-    val paused = offs.distinct().singleOrNull()?.takeIf { it > now }
+    val paused = state.pausedUntil(mode, now)
     var pausing by remember { mutableStateOf(false) }
     fun pause(until: Long) = Repo.setUp { it, time, zone -> it.pauseMode(mode, until, time, zone) }
     if (pausing) PauseDialog(mode.spoken, ::pause) { pausing = false }
@@ -541,6 +558,7 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
         Text("${pausedLabel(paused, Repo.zone())}.${if (state.deviceOnly(mode)) "" else " You can still lock by hand."}".wholeTimes(), Modifier.weight(1f).padding(end = 12.dp), color = Accent)
         Button(onClick = { pause(0) }) { Text("Resume") }
     }
+    WaitingRow(a, mode, state)
     times.forEach { s -> SwipeTime(a, state, swiped, s, if (s.on(now) || paused != null) s.subtitle() else pausedLabel(s.offUntil, Repo.zone())) }
     // From up to 0.17, when any mode could have devices.
     var switchingOff by remember { mutableStateOf<Car?>(null) }
@@ -565,7 +583,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp),
 ) {
     Text("Tags", style = MaterialTheme.typography.headlineSmall)
-    Text("Any of these locks and unlocks this phone. Tags are only read, never changed.", color = Muted)
+    Text("Any of these locks and unlocks this phone. Tags are only read, never changed. No tag? Print a QR code and scan that instead.", color = Muted)
     a.message?.let { Text(it, color = Accent) }
     state.keys.forEach { key ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp)) {
@@ -580,7 +598,10 @@ private fun Keys(a: MainActivity, state: State) = Column(
         }
     }
     UnfinishedCode(a)
-    Button(onClick = a::startPairing) { Text(if (state.keys.isEmpty()) "Add your first tag" else "Add another tag") }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = a::startPairing) { Text(if (state.keys.isEmpty()) "Add your first tag" else "Add another tag") }
+        OutlinedButton(onClick = a::makeCode) { Text("Print a QR code") }
+    }
 }
 
 @Composable
@@ -638,7 +659,7 @@ private fun StartNow(a: MainActivity, state: State) {
 
 /** For locking by hand when no schedule says which apps to block. Closing it leaves the phone unlocked. */
 /** How long a lock by hand would last. It only borrows a mode's apps, not its times. */
-fun handLabel(state: State, now: Long, zone: ZoneId) = "Your phone will stay locked until you tap your tag" +
+fun handLabel(state: State, now: Long, zone: ZoneId) = "Your phone will stay locked until you ${if (state.keys.none { it.printed }) "tap your tag" else if (state.keys.all { it.printed }) "scan your QR code" else "tap your tag or scan your QR code"}" +
     state.nextFixed(now, zone)?.let { (mode, start) -> ", or until ${mode.spoken} starts ${startsAt(now, start)}" }.orEmpty() + ". Until then, which mode's apps do you want to allow?"
 
 @Composable

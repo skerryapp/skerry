@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,8 +48,8 @@ const val ISLAND = "Island home screen"
 class IslandActivity : NfcActivity() {
     private var unlocked by mutableStateOf(false)
     private var note by mutableStateOf<String?>(null)
-    /** The list behind "Show all apps". Going home closes it. */
-    private var all by mutableStateOf(false)
+    /** The group of apps that is open. Going home closes it. */
+    private var group by mutableStateOf<Group?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,12 +57,12 @@ class IslandActivity : NfcActivity() {
             LockTheme {
                 val state by Repo.state.collectAsState()
                 LaunchedEffect(state.island) { if (state.island) unlocked = false else if (!unlocked) finish() }
-                BackHandler { if (unlocked) finish() else all = false }
+                BackHandler { if (unlocked) finish() else group = null }
                 val pause = state.pause
                 if (unlocked && pause != null) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center) {
                     RelockChoice(state) { finish() }
                 }
-                else Island(note, state, all, { all = it }, ::open)
+                else Island(note, state, group, { group = it }, ::open)
             }
         }
     }
@@ -70,7 +71,7 @@ class IslandActivity : NfcActivity() {
         super.onNewIntent(intent)
         note = null
         unlocked = false
-        all = false
+        group = null
     }
 
     override fun onResume() {
@@ -95,16 +96,17 @@ class IslandActivity : NfcActivity() {
     }
 }
 
+/** The apps this lock allows, when they don't all fit, and the Always On ones. No app is in both. */
+private enum class Group { ALLOWED, ALWAYS }
+
 @Composable
-private fun Island(note: String?, state: State, all: Boolean, onAll: (Boolean) -> Unit, onOpen: (String) -> Unit) {
+private fun Island(note: String?, state: State, open: Group?, onGroup: (Group?) -> Unit, onOpen: (String) -> Unit) {
     val pm = LocalContext.current.packageManager
     val now by produceState(LocalDateTime.now()) { while (true) { value = LocalDateTime.now(); delay(1_000) } }
     fun named(apps: List<String>) = apps.map { it to pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.sortedBy { it.second.lowercase() }
     // Read again at every change, as the car, headphones or another mode can come while this is open.
     val apps by produceState(emptyList<Pair<String, String>>(), state) { value = withContext(Dispatchers.IO) { named(Repo.openApps()) } }
     val always by produceState(emptyList<Pair<String, String>>(), state) { value = withContext(Dispatchers.IO) { named(Repo.alwaysOnApps()) } }
-    var open by remember { mutableStateOf(false) }
-    if (all) return AllApps((apps + always).sortedBy { it.second.lowercase() }, { onAll(false) }, onOpen)
     val phone = remember { Repo.phoneApp() }
     // How tall the top part is, once it has been drawn: the line about the lock can take two lines.
     var top by remember { mutableIntStateOf(0) }
@@ -115,7 +117,20 @@ private fun Island(note: String?, state: State, all: Boolean, onAll: (Boolean) -
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val room = constraints.maxHeight + under - with(density) { (SEA + 7.dp).toPx() } - top
         val many = apps.size > 2 && (apps.size + if (always.isEmpty()) 0 else 1) * row > room
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+        fun LazyListScope.group(which: Group, title: String, apps: List<Pair<String, String>>) {
+            item(which) {
+                Text(
+                    "$title ${if (open == which) "▴" else "▾"}",
+                    Modifier.fillMaxWidth().clickable(onClickLabel = if (open == which) "Close" else "Show the apps") { onGroup(which.takeIf { open != which }) }.padding(vertical = 14.dp),
+                    color = Muted, style = MaterialTheme.typography.titleLarge,
+                )
+            }
+            if (open == which) items(apps, key = { "$which:${it.first}" }) { (pkg, label) ->
+                Text(label, Modifier.fillMaxWidth().clickable { onOpen(pkg) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        // It ends above the waves, so a long group never runs over them.
+        LazyColumn(Modifier.fillMaxSize().padding(bottom = with(density) { (constraints.maxHeight - top - room).toDp() }).padding(horizontal = 32.dp)) {
             item {
                 Column(Modifier.onSizeChanged { top = it.height }) {
                     Spacer(Modifier.height(64.dp))
@@ -129,30 +144,10 @@ private fun Island(note: String?, state: State, all: Boolean, onAll: (Boolean) -
             if (top > 0) items(if (many) apps.filter { it.first == phone } else apps, key = { it.first }) { (pkg, label) ->
                 Text(label, Modifier.fillMaxWidth().clickable { onOpen(pkg) }.padding(vertical = 14.dp), style = MaterialTheme.typography.titleLarge)
             }
-            if (top > 0 && always.isNotEmpty()) item {
-                Text(
-                    "Always On ${if (open) "▴" else "▾"}",
-                    Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close" else "Show the apps") { open = !open }.padding(vertical = 14.dp),
-                    color = Muted, style = MaterialTheme.typography.titleLarge,
-                )
-            }
-            if (open) items(always, key = { "on:${it.first}" }) { (pkg, label) ->
-                Text(label, Modifier.fillMaxWidth().clickable { onOpen(pkg) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            if (many) item { Text("Show all apps", Modifier.fillMaxWidth().clickable { onAll(true) }.padding(vertical = 14.dp), color = Muted, style = MaterialTheme.typography.titleLarge) }
-            item { Spacer(Modifier.height(SEA + 64.dp)) }
+            if (many) group(Group.ALLOWED, state.appsLabel, apps.filter { it.first != phone })
+            if (top > 0 && always.isNotEmpty()) group(Group.ALWAYS, "Always On", always)
         }
     }
-}
-
-/** Every app that opens during this lock, for modes that allow many. */
-@Composable
-private fun AllApps(apps: List<Pair<String, String>>, onBack: () -> Unit, onOpen: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 32.dp)) {
-    item { BackArrow(onBack, Modifier.offset(x = (-20).dp)); Text("Open during this lock", Modifier.padding(top = 8.dp, bottom = 16.dp), color = Accent) }
-    items(apps, key = { it.first }) { (pkg, label) ->
-        Text(label, Modifier.fillMaxWidth().clickable { onOpen(pkg) }.padding(vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
-    }
-    item { Spacer(Modifier.height(32.dp)) }
 }
 
 /** A small picture of the island for the guided setup. */

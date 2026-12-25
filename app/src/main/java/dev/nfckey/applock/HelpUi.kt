@@ -38,17 +38,22 @@ private const val CONTACT = "steep.bean0458@fastmail.com"
 // Keep these in step with the app: read through both lists whenever a feature is added or changed.
 private val GUIDE = listOf(
     "What you need" to "$WHAT_TAG On metal, like a fridge, use a tag made for metal.",
-    "Lock and unlock" to "Tap your tag on the back of your phone to lock it. Tap again to unlock it.\n\n" +
-        "To lock without your tag, hold the round icon on the Lock tab.\n\n" +
+    "Lock and unlock" to "There are three ways to lock your phone:\n" +
+        "• Tap your tag on the back of your phone\n" +
+        "• Hold the round icon on the Lock tab, or tap the Quick Settings button\n" +
+        "• Scan your printed QR code, if you made one: tap \"scan your QR code\" on the Lock tab\n\n" +
+        "To unlock, tap your tag again, or scan the code.\n\n" +
         "During a mode's own times, locking by hand uses that mode and ends when it would. At any other time, $APP asks which mode's apps to allow. You choose only the apps then, not that mode's times. With only one mode to choose from, it doesn't ask.\n\n" +
         "That lock lasts until you tap your tag, or until the next mode with set times starts and takes over. If you lock at 6 PM with Hideaway, and Sleep starts at 8 PM, then Sleep's apps open from 8 PM, and Sleep ends when it always does.\n\n" +
         "A surprise lock doesn't end a lock by hand, it only interrupts it. Say you locked by hand with Work's apps, and Hideaway comes up for 20 minutes. No apps are allowed during those 20 minutes, and then Work's apps open again.\n\n" +
         "While unlocked, the Lock tab shows the next mode with set times, such as \"Next scheduled lock: Sleep mode at 10:00 PM\". It never mentions modes that lock by surprise.\n\n" +
+        "It also says so when a mode is paused, or when it's time for one but it isn't locking, such as \"Work mode is off until 5:00 PM, because you ended it early.\"\n\n" +
         "Without a tag, nothing ever locks your phone. You can still set everything up first: it's kept, and starts once you add a tag.",
     FIRM to "During a lock, you can't switch $APP off, and your phone's Settings stay closed. You can't uninstall it either, once you've turned on Device admin, which the setup asks for. $EARLY\n\n" +
         "There is a last resort, for extreme emergencies only: if you've lost your tag and have also used all $EMERGENCY_PER_MONTH emergency unlocks, you can start a $WAIT_HOURS-hour wait under \"Emergency unlock\", on the Help tab. Your phone unlocks when it's over.",
     "After you unlock" to "Right after the tap, $APP asks how long to unlock: ${minutesLabel(DEFAULT_UNLOCK)}, ${minutesLabel(30)}, or end the lock early. If you don't choose, it's ${minutesLabel(DEFAULT_UNLOCK)}.\n\n" +
         "Ending it early ends only the lock you're in. Later times, driving, headphones and speakers still lock your phone, and so does a mode that locks by surprise, such as Hideaway.\n\n" +
+        "Changed your mind? A mode you ended early shows \"Ended early\" under Modes and on its own page, with when it locks again. Tap \"Start again\" there, or lock by hand, and it runs until its usual end.\n\n" +
         "Connecting to your car ends a ${DEFAULT_UNLOCK} or 30 minute unlock right away. Everything else, headphones too, waits until the time is up.",
     "Choose apps" to "Open Modes, then a mode, and tick the apps to allow. Every other app is blocked while that mode locks your phone, and so is any app you install later, until you tick it.\n\n" +
         "The line above the list counts the extra apps: the ones this mode allows on top of your Always On apps. The apps you allowed come first, and the phone's own apps are at the bottom, under \"System apps\". Sleep also has \"Suggested\" at the top: podcast and audiobook apps, including music apps that have them, such as Spotify. Outside suggests maps, trail and weather apps, activity trackers, your camera, and whatever plays. Nothing is ticked for you.\n\n" +
@@ -72,16 +77,19 @@ private val GUIDE = listOf(
         "For other hours on some days, such as a later bedtime on Friday, tap \"Add another time\".\n\n" +
         "Two modes can't lock the whole time during the same hours, so it's always clear which one is on. $APP says which one already runs then, and lets you change either. Only a mode that locks by surprise, such as Hideaway, may interrupt another mode, which goes on afterwards. So does an outing you planned.\n\n" +
         "Two surprise modes, such as Hideaway and Weekend, take turns: they never lock at the same time, and each keeps its own total, so on a day they share the totals add up. With 2 hours of Hideaway and 3 hours of Weekend, a Saturday has up to 5 hours of locks. If that's too much, untick Saturday and Sunday in Hideaway. If a day has no room for both, one of them locks less that day.\n\n" +
-        "If you set times in the middle of their hours, $APP asks whether to lock now or in ${minutesLabel(DEFAULT_UNLOCK)}, so you can finish what you're doing.\n\n" +
-        "\"Pause\", under a mode's times, keeps the mode from locking by itself for 1 to $MAX_DAYS_OFF days, such as for a vacation. Outings you planned still happen. You can still choose it when you lock by hand. It goes on by itself after that, or when you tap \"Resume\". To stop a time for good, open it and delete it.",
+        "If you set times in the middle of their hours, $APP asks whether to lock now or in ${minutesLabel(DEFAULT_UNLOCK)}, so you can finish what you're doing. A mode still waiting after that says \"Set up during its hours\", with a button to start it.\n\n" +
+        "\"Pause\", under a mode's times, keeps the mode from locking by itself for 1 to $MAX_DAYS_OFF days, such as for a vacation. Outings you planned still happen. You can still choose it when you lock by hand. While it's paused, the Lock tab and the mode's page say until when. It goes on by itself after that, or when you tap \"Resume\". To stop a time for good, open it and delete it.",
     "Driving" to "Built in, and on from the start. Your phone locks by itself when it connects to your car or Android Auto, and opens only the apps ticked under Driving. Your car navigation, music, audiobook, podcast and radio apps are ticked for you. The ones you install later are at the top of the list, under \"Suggested\". It unlocks when the car disconnects. In the middle of another lock, such as Work, Driving takes its place: only your driving apps open, and Work carries on when you get out.\n\n" +
         "Open Driving on the Lock tab and tick your car under \"Your car's Bluetooth\". Android Auto works without this, by cable or wirelessly. Getting in the car locks your phone at once, even if you unlocked it for ${minutesLabel(DEFAULT_UNLOCK)} or ${minutesLabel(30)} just before. If you're a passenger, unlocking needs a tag you have with you, such as a spare on your keys. Tap it once the car has connected and choose \"End Driving\". It stays unlocked for the rest of that drive.\n\n" +
         "You can pause Driving for 1 to $MAX_DAYS_OFF days, or keep it off. Apps on the car's own screen aren't blocked.",
     LISTEN to "On the Lock tab, below Driving. Tick your headphones or a speaker, and your phone locks while one of them is connected and opens only the apps ticked on the same page. Your music, podcast, audiobook and radio apps are ticked for you, and other apps that play sound and those of the big headphone brands are under \"Suggested\".\n\n" +
         "During another mode, these apps open on top of that mode's own, by themselves. When you disconnect, only that mode's apps stay open. Hideaway is the exception: nothing is added there, but calls still work.\n\n" +
         "The list shows only devices that play sound, so no watches. If yours is missing, tap \"Show all devices\". Cars have their own page, called Driving. You can pause it for up to $MAX_DAYS_OFF days, or untick a device to stop using it. Because it needs a device, it isn't offered when you lock by hand.",
-    "Tags" to "In More Settings. Add as many as you like and name them, such as Fridge or Closet. Any of them locks and unlocks this phone. Tags are only read, never changed. No tag? Labs has a QR code you can print instead. It's listed here too, also while it isn't finished yet.",
-    ISLAND to "Turns your home screen into a peaceful island. It's on from the start, unless you set $APP up before version 0.12, and you can switch it on or off in More Settings. While your phone is locked, going home shows only the time, what your phone is locked with, the apps you allowed and Phone. Your Always On apps, Clock and $APP are behind one line, \"Always On\", at the end of the list. If they don't all fit above the waves, it shows Phone and \"Show all apps\" instead. " +
+    "Tags" to "In More Settings. Add as many as you like and name them, such as Fridge or Closet. Any of them locks and unlocks this phone. Tags are only read, never changed. No tag? Tap \"Print a QR code\" there and use that instead. Your codes are listed here too, also while they aren't finished yet.",
+    QR to "Another way to lock and unlock, next to your tag and the round icon. In More Settings, open Tags and tap \"Print a QR code\". Give your code a name, and $APP makes one that you print, on paper or a sticker. Then tap \"Scan to finish\" and scan the printed one. From then on it works like a tag. Before that it does nothing, so a code that never got printed can't lock you out.\n\nNo printer nearby? Leave the page, or tap \"Save and finish later\". The code waits under Tags until you finish or remove it.\n\nTo use it, tap \"scan your QR code\" on the Lock tab. The camera is on only while you scan, and it works without a connection.\n\n" +
+        "Lost the paper? Open Tags, tap \"Show code\" and print it again. That works only while your phone is unlocked: during a lock, $APP never shows, saves or prints a code. A code you scanned before version 0.23 can't be printed again, nor can one that came with a setup from another phone. Make a new one instead, and remove the old one under Tags.\n\n" +
+        "A real tag is stronger. A photo of the code unlocks your phone just as well, so don't keep one, and delete the picture if you saved it for printing.",
+    ISLAND to "Turns your home screen into a peaceful island. It's on from the start, unless you set $APP up before version 0.12, and you can switch it on or off in More Settings. While your phone is locked, going home shows only the time, what your phone is locked with, the apps you allowed and Phone. Your Always On apps, Clock and $APP are behind one line, \"Always On\", at the end of the list. If the apps don't all fit above the waves, it shows Phone and one line named after the mode, such as \"Outside apps\", above \"Always On\". Tap a line to open or close it. " +
         "It works over any home screen app and changes nothing in it.",
     "Backup blocker" to "Android can switch off app blocking by itself, though it rarely does. Turn on Backup blocker in More Settings, and $APP keeps blocking anyway and warns you.",
     "Hide notifications" to "In More Settings. Hides notifications from blocked apps while you're locked. They come back, without a sound, when you unlock or when the app isn't blocked anymore. After a short unlock, the ones you haven't cleared are hidden again.\n\n" +
@@ -96,9 +104,6 @@ private val GUIDE = listOf(
         "It never holds up a call, also not one through an app like WhatsApp. It's off during a lock and in the car: apps are then either blocked or open. $APP doesn't count how often you open an app or what you choose.",
     GRAY to "In Labs, for Android 15 and later. It isn't offered on Samsung phones, because they stay in color. Takes the colors away from your whole phone during a lock, also from the apps you allow. They come back when you unlock, also for ${minutesLabel(DEFAULT_UNLOCK)} or ${minutesLabel(30)}, and in the car, where you need them for the map.\n\n" +
         "Android ties this to Do Not Disturb, so it asks for that access, and may show $APP's icon at the top of the screen. Nothing is silenced. Not every phone goes along with it: tap \"Try it\" to see.",
-    QR to "In Labs. Give your code a name, and $APP makes one that you print, on paper or a sticker. Then tap \"Scan to finish\" and scan the printed one. From then on it works like a tag. Before that it does nothing, so a code that never got printed can't lock you out.\n\nNo printer nearby? Leave the page, or tap \"Save and finish later\". The code waits under Tags, in More Settings, until you finish or remove it.\n\nTo use it, tap \"Scan your QR code\" on the Lock tab. The camera is on only while you scan, and it works without a connection.\n\n" +
-        "Lost the paper? Open Tags, tap \"Show code\" and print it again. That works only while your phone is unlocked: during a lock, $APP never shows, saves or prints a code. A code you scanned before version 0.23 can't be printed again, nor can one that came with a setup from another phone. Make a new one instead, and remove the old one under Tags.\n\n" +
-        "A real tag is stronger. A photo of the code unlocks your phone just as well, so don't keep one, and delete the picture if you saved it for printing.",
     "Activity" to "$COMPARE Look at it by day or by week.\n\n" +
         "Once a day, $APP also saves which apps you used the day before, how long, at what hour, and whether your phone was locked. Nothing else is saved. A later version can then show you more: you don't see it anywhere yet. Your activity is private and stays on this phone. Saving stops if you switch off usage access.",
 )
@@ -146,7 +151,7 @@ private fun VersionLine(onClick: () -> Unit) = Box(Modifier.fillMaxWidth().clip(
     Text(
         buildAnnotatedString {
             append("$APP ${BuildConfig.VERSION_NAME} · ")
-            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append("Open-source licenses") }
+            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append("Licenses") }
         },
         color = Muted, style = MaterialTheme.typography.bodySmall,
     )
@@ -223,7 +228,7 @@ fun EmergencyPage(a: MainActivity, state: State) {
 }
 
 @Composable
-private fun Foldout(title: String, body: String) {
+fun Foldout(title: String, body: String) {
     var open by rememberSaveable(title) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)

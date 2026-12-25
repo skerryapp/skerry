@@ -18,7 +18,7 @@ private const val APP = BuildConfig.APP_NAME
 const val BLOCKING = "This lets $APP notice when you open a blocked app, and cover it. Find $APP in the list, maybe under \"Installed apps\", and switch it on. If your phone says \"Restricted setting\", come back and open " +
     "the app info: tap the three dots, choose \"Allow restricted settings\", then try again."
 const val FIRM = "Once you're locked, you're locked"
-const val EARLY = "There are only two ways to unlock early: tap your tag, or use one of your $EMERGENCY_PER_MONTH emergency unlocks each month."
+const val EARLY = "There are only two ways to unlock early: your tag or QR code, or one of your $EMERGENCY_PER_MONTH emergency unlocks each month."
 const val WHAT_TAG = "A real object that locks and unlocks your phone: an NFC tag, which is a small sticker, card or key fob with a chip inside. It doesn't come with the app, and is sold online for little money. Keep it somewhere you have to walk to."
 const val COMPARE = "The Activity tab compares your screen time with your locked time. That way you can see if you're reaching your goals, or if your $APP settings need adjusting."
 const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too. While you're unlocked, you can switch this off or uninstall $APP at any time."
@@ -37,7 +37,7 @@ private enum class Step(
     val title: String, val why: String, val action: String, val done: (MainActivity, State) -> Boolean, val go: MainActivity.() -> Unit,
     val more: Pair<String, MainActivity.() -> Unit>? = null, val onSkip: () -> Unit = {},
 ) {
-    TAG("Add your first tag", "$WHAT_TAG\n\nNothing ever locks your phone until you add one, so if you don't have one yet, skip this and set up the rest. You can also print a QR code and use that as your tag.", "Add your first tag", { _, s -> s.keys.isNotEmpty() }, MainActivity::startPairing, "Print a code" to { screen = Screen.QR }),
+    TAG("Add your first tag", "$WHAT_TAG\n\nNothing ever locks your phone until you add one, so if you don't have one yet, skip this and set up the rest. You can also print a QR code and use that as your tag.", "Add your first tag", { _, s -> s.keys.isNotEmpty() }, MainActivity::startPairing, "Print a QR code" to MainActivity::makeCode),
     MODE("Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed during a lock, and when it locks by itself. You can have as many as you like.", "Pick a mode", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
     APPS("Choose which apps to allow", "Tick the apps that still open during a lock. Your mode has none yet.", "Choose apps", { _, s -> s.noMode || s.modes.any { it.filled } }, { editMode(Repo.state.value.current.id) }),
     BLOCKER("Turn on app blocking", BLOCKING, "Open settings", { _, _ -> Repo.blockerOn() }, MainActivity::openAccessibility, "App info" to MainActivity::openAppInfo),
@@ -83,12 +83,13 @@ fun Guide(a: MainActivity, state: State) {
                     Text(FIRM, fontWeight = FontWeight.SemiBold)
                     Text(EARLY, color = Muted)
                 }
-                Button(onClick = { how = false; Repo.guideRead = true }) { Text("Next") }
+                // With nothing left to do, there is no next page.
+                Button(onClick = { Repo.guideRead = true; if (step == null) leave() else how = false }) { Text(if (step == null) "Done" else "Next") }
             }
             step == null -> {
                 val ready = Repo.blockerOn() && state.keys.isNotEmpty() && state.modes.any { it.filled }
                 Title(if (ready) "You're all set" else "That's it for now")
-                Text(if (ready && state.onlyDevices) "Your phone locks while your device is connected. To lock by hand too, add another mode." else if (ready) "Tap your tag to lock your phone, or hold the round icon on the next screen." else "The next screen shows what's still missing before your phone can lock.", color = Muted)
+                Text(if (ready && state.onlyDevices) "Your phone locks while your device is connected. To lock by hand too, add another mode." else if (ready) "${state.waysTo("lock your phone")} The icon is on the next screen." else "The next screen shows what's still missing before your phone can lock.", color = Muted)
                 Text("You can go through these steps again from More Settings.", color = Muted)
                 Button(onClick = ::leave) { Text("Done") }
             }

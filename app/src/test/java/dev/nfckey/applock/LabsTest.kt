@@ -30,7 +30,7 @@ class LabsTest {
     private val tag = Key("k", "Fridge", "")
 
     @Before fun fresh() {
-        Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "dev.nfckey.applock/dev.nfckey.applock.BlockerService")
+        Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         listOf(social, "com.example.notes").forEach(::install)
         Breather.opened(social, -Breather.VISIT * 2)
         Repo.newCode = null; app.getSharedPreferences("app", 0).edit().remove("codeName").commit()

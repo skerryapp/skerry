@@ -16,7 +16,7 @@ import java.time.Duration
 @Config(sdk = [35])
 class CodeTest {
     @Test fun anUnfinishedCodeWaitsUnderTagsAndLocksNothing() {
-        Settings.Secure.putString(RuntimeEnvironment.getApplication().contentResolver, "enabled_accessibility_services", "dev.nfckey.applock/dev.nfckey.applock.BlockerService")
+        Settings.Secure.putString(RuntimeEnvironment.getApplication().contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         Repo.welcomed = true; Repo.guide(false); Repo.carAsked = true
         Repo.update { State(modes = listOf(Mode("w", "Work", setOf("com.example.notes"))), selected = "w", drivingFilled = true, listeningFilled = true) }
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -26,8 +26,8 @@ class CodeTest {
         // Made in 0.22, when the name came last.
         val code = QrCode.make(); Repo.newCode = code
         assertEquals("QR code", Repo.codeName)
-        a.makeCode()
-        a.scan(); assertEquals(Screen.QR, back()); assertEquals(Screen.LABS, back()); assertEquals(Screen.MORE, back())
+        a.screen = Screen.KEYS; a.makeCode()
+        a.scan(); assertEquals(Screen.QR, back()); assertEquals(Screen.KEYS, back()); assertEquals(Screen.MORE, back())
         assertEquals("leaving keeps it", code, Repo.newCode)
         a.openCode(); a.finishLater(); assertEquals(Screen.KEYS, a.screen); assertEquals(code, Repo.newCode)
         a.openCode(); assertEquals(Screen.KEYS, back()); assertEquals(Screen.HOME, back().let { if (it == Screen.MORE) back() else it })

@@ -20,11 +20,11 @@ android {
     namespace = "dev.nfckey.applock"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.nfckey.applock"
+        applicationId = "io.github.skerryapp.skerry"
         minSdk = 31
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.23"
+        versionCode = 27
+        versionName = "0.24"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"$appName\"")
     }

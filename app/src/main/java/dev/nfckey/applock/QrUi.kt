@@ -66,7 +66,6 @@ fun QrPage(a: MainActivity, state: State) = Page(
             TextButton({ Repo.newCode = null; a.message = null; code = null }) { Text("Throw this code away") }
         }
     } ?: run {
-        if (mine > 0) Text("You have ${if (mine == 1) "a printed code" else "$mine printed codes"}. To print, rename or remove ${if (mine == 1) "it" else "them"}, open Tags in More Settings.", color = Muted)
         Button({ a.message = null; naming = true }) { Text(if (mine == 0) "Make a code" else "Make another code") }
     }
     Card("A real tag is stronger", "A photo of the code unlocks your phone just as well. So don't keep a picture of it on your phone, or you'll carry the way out in your pocket.")

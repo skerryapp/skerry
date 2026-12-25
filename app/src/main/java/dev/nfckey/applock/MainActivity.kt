@@ -210,7 +210,7 @@ class MainActivity : NfcActivity() {
     fun saveCode() = askWhereToSaveCode.launch(QrCode.FILE)
 
     /** Where the code's page goes back to. */
-    var codeFrom = Screen.LABS
+    var codeFrom = Screen.KEYS
         private set
 
     /** The [Key] whose code is on the page, or null for the one that isn't finished yet. */
@@ -222,7 +222,7 @@ class MainActivity : NfcActivity() {
     fun makeCode() {
         message = null
         codeId = null
-        codeFrom = Screen.LABS
+        codeFrom = if (screen == Screen.HOME) Screen.HOME else Screen.KEYS
         screen = Screen.QR
     }
 
@@ -472,6 +472,11 @@ class MainActivity : NfcActivity() {
         val body = Uri.encode("\n\n${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}")
         try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$address?subject=$subject&body=$body"))) }
         catch (_: ActivityNotFoundException) { copy(address) }
+    }
+
+    /** In the browser, or copied if there is none or it's blocked. */
+    fun openCodePage(link: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } catch (_: ActivityNotFoundException) { copy(link) }
     }
 
     fun copy(text: String) =

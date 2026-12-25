@@ -61,9 +61,10 @@ fun Modes(a: MainActivity, state: State) = Column(
 /** When a mode locks and what it leaves open, in a few short lines. */
 private fun State.about(mode: Mode): String {
     val now = SteadyClock.now()
+    val waiting = waitingLabel(mode, now, Repo.zone())
     val times = times(mode).map { s -> s.title() + if (!s.on(now)) " (paused)" else if (s.random) ", by surprise" else "" } + outings(mode).map { it.title() }
     val devices = cars.filter { mode(it.mode).id == mode.id }.map { if (it.on(now)) it.name else "${it.name} (paused)" }
-    return (times + listOfNotNull(devices.takeIf { it.isNotEmpty() }?.let { "With ${either(it)}" }) + mode.summary()).joinToString("\n").wholeTimes()
+    return (listOfNotNull(waiting) + times + listOfNotNull(devices.takeIf { it.isNotEmpty() }?.let { "With ${either(it)}" }) + mode.summary()).joinToString("\n").wholeTimes()
 }
 
 /** Swiping the row either way uncovers a button at its right edge. The swipe alone deletes nothing. */

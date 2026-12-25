@@ -24,8 +24,6 @@ fun LabsScreen(a: MainActivity, state: State) = Page("Labs", "Optional extras, s
     a.message?.let { Text(it, color = Accent) }
     Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment, and things to do instead.") { a.message = null; a.screen = Screen.PAUSE_APPS }
     if (Gray.possible) GrayRow(a, state)
-    val waits = remember(a.refresh) { Repo.newCode != null }
-    Row2(QR, if (waits) "Finish" else if (state.keys.any { it.printed }) "On" else "Off", if (waits) "Not finished yet" else "Scan it instead of tapping a tag.") { a.makeCode() }
 }
 
 @Composable

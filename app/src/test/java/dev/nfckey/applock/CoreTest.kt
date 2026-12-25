@@ -1141,4 +1141,60 @@ class CoreTest {
         assertEquals("also ones from before", listOf("Gym time", "Éveil"), State.fromJson(before.toJson()).modes.map { it.name })
         assertEquals("Reading", State().addMode(null, "r", " reading ").modes.single().name)
     }
+
+    @Test fun saysWhyAModeIsNotLocking() {
+        val mwf = Schedule("s", DayOfWeek.entries.take(5).toSet(), 9 * 60, 17 * 60, mode = "w")
+        val s = State(keys = listOf(Key("k", "Tag 1", "")), modes = listOf(Mode("w", "Work", setOf("c.d"))), selected = "w", schedules = listOf(mwf))
+        val noon = at("2026-12-25T12:00") // A Friday.
+        val locked = s.reconcile(noon, utc); assertTrue(locked.locked)
+        assertNull(locked.offLabel(noon, utc)); assertNull(locked.waitingLabel(locked.mode("w"), noon, utc))
+        // Tapped, then "End Work mode early".
+        val pause = locked.unlockForNow(noon); assertNull("it locks again by itself", pause.offLabel(noon, utc))
+        val ended = pause.chooseUnlock(null).reconcile(noon, utc)
+        assertEquals("Work mode is off until 17:00, because you ended it early.", ended.offLabel(noon, utc))
+        assertEquals("Ended early. Locks again on Monday at 09:00.", ended.waitingLabel(ended.mode("w"), noon, utc))
+        assertEquals("kept", ended, State.fromJson(ended.toJson()))
+        assertTrue(ended.start(listOf(ended.waiting(ended.mode("w"), noon, utc)!!), noon, utc).let { it.locked && it.ended.isEmpty() })
+        assertTrue(ended.reconcile(at("2026-12-25T18:00"), utc).let { it.ended.isEmpty() && it.offLabel(at("2026-12-25T18:00"), utc) == null })
+        assertTrue("next time it locks again", ended.reconcile(at("2026-12-28T09:00"), utc).locked)
+        // Changing its time isn't ending it.
+        val changed = s.saveSchedule(mwf.copy(from = 10 * 60), noon, utc).reconcile(noon, utc)
+        assertEquals("Work mode is off until 17:00, because you set it up during its hours.", changed.offLabel(noon, utc))
+        assertEquals("Set up during its hours. Locks on Monday at 10:00.", changed.waitingLabel(changed.mode("w"), noon, utc))
+        val off = s.pauseMode(s.modes[0], at("2026-12-28T00:00"), noon, utc).reconcile(noon, utc)
+        assertEquals("Work mode is paused until Mon 28 Dec, 00:00.", off.pausesLabel(noon, utc)); assertNull(off.offLabel(noon, utc)); assertNull(s.pausesLabel(noon, utc))
+        // Nothing here may give a surprise away.
+        val surprise = s.copy(schedules = listOf(mwf.copy(total = 480, longest = 480)))
+        val gone = surprise.reconcile(noon, utc).also { assertTrue(it.locked) }.unlock().reconcile(noon, utc)
+        assertNull(gone.offLabel(noon, utc)); assertNull(gone.waitingLabel(gone.mode("w"), noon, utc))
+    }
+
+    @Test fun namesOnlyTheWaysToLockThereAre() {
+        val tag = Key("k", "Fridge", ""); val code = Key("q", "Desk", QrCode.DETAILS)
+        assertEquals("Tap your tag or hold the icon to lock.", State(keys = listOf(tag)).waysTo("lock"))
+        assertEquals("Hold the icon or scan your QR code to lock.", State(keys = listOf(code)).waysTo("lock"))
+        assertEquals("Three ways to lock: tap your tag, hold the icon, or scan your QR code.", State(keys = listOf(tag, code)).waysTo("lock"))
+    }
+
+    @Test fun theIslandNamesItsListAfterTheMode() {
+        val s = State(modes = listOf(Mode("o", "Outside", setOf("a")), Mode("m", "Quiet mode", setOf("b"))))
+        assertEquals("Outside apps", s.lock(1, "o").appsLabel); assertEquals("Quiet apps", s.lock(1, "m").appsLabel)
+        assertEquals("Allowed apps", s.copy(reasons = listOf(Reason("a", "", 5, "o"), Reason("b", "", 5, "m"))).appsLabel)
+    }
+
+    /** The app got a new id in 0.24, so everyone moves over with a file. This one has the shape 0.23 writes. */
+    @Test fun aSetupFileFrom023Loads() {
+        val file = """{"skerrySetup":1,"modes":[{"id":"w","name":"Work","allowOnly":true,"allowed":["com.example.notes"],"suggestion":"WORK","mostOpen":false,"draft":false}],"selected":"w",
+            "schedules":[{"id":"s","days":[1,2,3,4,5],"from":540,"to":1020,"total":0,"longest":45,"seed":7,"mode":"w","offUntil":0}],
+            "cars":[{"address":"00:11","name":"Car","mode":"driving","offUntil":0}],"keys":[{"id":"abc","name":"Fridge","details":"NTAG215"},{"id":"q","name":"Desk","details":"Printed QR code"}],
+            "alwaysOn":["com.example.alarm"],"islandHome":true,"driving":{"id":"driving","name":"Driving","allowOnly":true,"allowed":["com.example.maps"],"suggestion":"","mostOpen":false,"draft":false},"drivingOffUntil":0,"drivingFilled":true,
+            "listening":{"id":"listening","name":"Headphones","allowOnly":true,"allowed":["com.example.music"],"suggestion":"","mostOpen":false,"draft":false},"listeningFilled":true,"pauseApps":["com.example.social"],"toDo":["Go for a walk"],"gray":false}"""
+        val now = at("2026-12-25T18:00")
+        val s = State().withSetup(file, now, utc)!!
+        assertEquals(setOf("com.example.notes"), s.mode("w").allowed); assertEquals(listOf("Fridge", "Desk"), s.keys.map { it.name }); assertTrue(s.keys[1].printed)
+        assertEquals(setOf("com.example.maps"), s.driving.allowed); assertEquals(setOf("com.example.music"), s.listening.allowed)
+        assertEquals(listOf("Go for a walk"), s.toDo); assertEquals(setOf("com.example.alarm"), s.alwaysOn); assertEquals(1, s.cars.size)
+        assertTrue("its times work", s.reconcile(at("2026-12-28T09:00"), utc).locked)
+        assertEquals("a file made now reads the same", s, State().withSetup(s.setupFile(), now, utc))
+    }
 }

@@ -58,7 +58,7 @@ class InviteTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private fun phone(vararg modes: Mode): State {
         Repo.welcomed = true; Repo.guide(false); Repo.readNews(); Repo.invited(null)
-        Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "dev.nfckey.applock/dev.nfckey.applock.BlockerService")
+        Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         return State(keys = listOf(Key("k", "Fridge", "")), modes = modes.toList().ifEmpty { State().modes }, selected = modes.firstOrNull()?.id ?: FIRST_MODE).also { s -> Repo.update { s } }
     }
     private fun today() = Instant.ofEpochMilli(SteadyClock.now()).atZone(Repo.zone()).toLocalDate()

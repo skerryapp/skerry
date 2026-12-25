@@ -1,11 +1,17 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 26
+const val NEWS_FOR = 27
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "If it's time for a mode but it isn't locking, the Lock tab and the mode say why, such as \"Ended early\" or \"Paused\". You can start it again from the mode's page.",
+        "The three ways to lock are together on the Lock tab: your tag, the icon and your QR code. Making a QR code moved from Labs to Tags, in More Settings.",
+        "Many apps allowed? The Island home screen now has one line for the mode's apps, such as \"Outside apps\", and one for Always On.",
+        "${BuildConfig.APP_NAME}'s code is public, and free software. See Licenses, at the bottom of the Help tab.",
+    ),
+    26 to listOf(
         "Printed QR codes, in Labs: give yours a name first. It then stays under Tags, so you can finish it later, or print it again if you lose the paper.",
         "Emergency unlock moved to the bottom of the Help tab and has its own page. It works the same.",
         "More Settings is sorted into groups, and \"Headphones and speakers\" on the Lock tab is now called \"$LISTEN\".",
