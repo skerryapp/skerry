@@ -1,0 +1,15 @@
+<!-- The icon in one color, for notifications and themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M-64,66 Q-50.5,59 -37,66 T-10,66 T17,66 T44,66 T71,66 T98,66 T125,66 T152,66 T179,66 V-40 H-64 Z" />
+        <group android:pivotX="54" android:pivotY="60" android:rotation="12">
+            <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M42,20 H66 A10,10 0 0 1 76,30 V94 A10,10 0 0 1 66,104 H42 A10,10 0 0 1 32,94 V30 A10,10 0 0 1 42,20 Z M49,27 H59 A2,2 0 0 1 61,29 V29 A2,2 0 0 1 59,31 H49 A2,2 0 0 1 47,29 V29 A2,2 0 0 1 49,27 Z" />
+        </group>
+    </group>
+    <group>
+        <clip-path android:pathData="M10,0 H98 V108 H10 Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:pathData="M-64,76 Q-50.5,69 -37,76 T-10,76 T17,76 T44,76 T71,76 T98,76 T125,76 T152,76 T179,76" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:pathData="M-64,91 Q-50.5,84 -37,91 T-10,91 T17,91 T44,91 T71,91 T98,91 T125,91 T152,91 T179,91" />
+    </group>
+</vector>

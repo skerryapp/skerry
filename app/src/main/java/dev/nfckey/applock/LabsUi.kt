@@ -1,0 +1,71 @@
+package dev.nfckey.applock
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+
+const val PAUSE = "Pause while unlocked"
+
+/** Extras that not everyone needs. Nothing here does anything until it's turned on. */
+@Composable
+fun LabsScreen(a: MainActivity, state: State) = Page("Labs", "Optional extras, some of them new and still being tried out. All of them are off until you turn them on.") {
+    a.message?.let { Text(it, color = Accent) }
+    Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment, and things to do instead.") { a.message = null; a.screen = Screen.PAUSE_APPS }
+    if (Gray.possible) GrayRow(a, state)
+    val waits = remember(a.refresh) { Repo.newCode != null }
+    Row2(QR, if (waits) "Finish" else if (state.keys.any { it.printed }) "On" else "Off", if (waits) "Not finished yet" else "Scan it instead of tapping a tag.") { a.makeCode() }
+}
+
+@Composable
+fun PauseApps(state: State) {
+    var query by remember { mutableStateOf("") }
+    val apps = rememberApps(state.alwaysOn) { it.pkg !in state.pauseApps }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        item {
+            Text(PAUSE, Modifier.padding(top = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "This one is for when your phone is unlocked. When you open an app you tick here, you get a quiet screen for ${PauseActivity.MOMENT} seconds. Then you choose: open it, or not now. If you go back to it within ${longLabel(Breather.VISIT / 60_000)}, it opens right away.\n\n" +
+                    "It's off during a lock and in the car, and it never holds up a call. Nothing is counted.", color = Muted,
+            )
+            ToDo(state.toDo)
+            Text("Apps", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)
+        }
+        appRows(apps, query, ticked = { it.pkg in state.pauseApps }, onUntickAll = { group -> Repo.edit { s -> s.copy(pauseApps = s.pauseApps - group.map { it.pkg }.toSet()) } }) { e ->
+            Repo.edit { it.copy(pauseApps = if (e.pkg in it.pauseApps) it.pauseApps - e.pkg else it.pauseApps + e.pkg) }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Your own list, shown one at a time on the quiet screen. */
+@Composable
+private fun ToDo(all: List<String>) = Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp)) {
+    var typed by remember { mutableStateOf("") }
+    fun add() { if (typed.isNotBlank()) Repo.edit { it.withIdea(typed) }; typed = "" }
+    Text("Things to do instead")
+    Text("Your own ideas, if you like. The quiet screen shows one at a time.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+    all.forEach { idea ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(idea, Modifier.weight(1f))
+            IconButton({ Repo.edit { it.copy(toDo = it.toDo - idea) } }) { Icon(painterResource(R.drawable.ic_trash), "Remove $idea", tint = Muted) }
+        }
+    }
+    OutlinedTextField(
+        typed, { typed = it.take(60) }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text(if (all.isEmpty()) "Such as: Go for a walk" else "Add another") }, singleLine = true,
+        trailingIcon = { TextButton(::add, enabled = typed.isNotBlank()) { Text("Add") } },
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
+    )
+}

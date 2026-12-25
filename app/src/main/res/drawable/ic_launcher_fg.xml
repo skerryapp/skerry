@@ -1,0 +1,12 @@
+<!-- A phone standing out of the sea like a skerry. Android shows only the middle two thirds, so the drawing is scaled to fit and the sea runs past the edges. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.667" android:scaleY="0.667">
+        <group android:pivotX="54" android:pivotY="60" android:rotation="12">
+            <path android:fillColor="@color/icon_phone" android:pathData="M42,20 H66 A10,10 0 0 1 76,30 V94 A10,10 0 0 1 66,104 H42 A10,10 0 0 1 32,94 V30 A10,10 0 0 1 42,20 Z" />
+            <path android:fillColor="@color/icon_sky" android:pathData="M49,27 H59 A2,2 0 0 1 61,29 V29 A2,2 0 0 1 59,31 H49 A2,2 0 0 1 47,29 V29 A2,2 0 0 1 49,27 Z" />
+        </group>
+        <path android:fillColor="@color/icon_sea" android:pathData="M-64,74 Q-50.5,67 -37,74 T-10,74 T17,74 T44,74 T71,74 T98,74 T125,74 T152,74 T179,74 V200 H-64 Z" />
+        <path android:fillColor="@color/icon_deep" android:pathData="M-64,90 Q-50.5,83 -37,90 T-10,90 T17,90 T44,90 T71,90 T98,90 T125,90 T152,90 T179,90 V200 H-64 Z" />
+    </group>
+</vector>

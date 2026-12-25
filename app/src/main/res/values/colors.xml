@@ -1,0 +1,17 @@
+<resources>
+    <!-- Every color in the app and its icon. "Heather", light. The dark one is in values-night; the icon is the same in both. -->
+    <!-- The chart_ ones are checked for contrast on the panel color and for color-blind readers. -->
+    <color name="ink">#FAF3FA</color>
+    <color name="panel">#EEDFF0</color>
+    <color name="raised">#E2CFE6</color>
+    <color name="paper">#3A2545</color>
+    <color name="muted">#6C5776</color>
+    <color name="accent">#8A3F9E</color>
+    <color name="chart_locked">#8A3F9E</color>
+    <color name="chart_screen">#B8690F</color>
+    <color name="chart_grid">#D3BDD8</color>
+    <color name="icon_sky">#D9A6DF</color>
+    <color name="icon_phone">#FFFFFF</color>
+    <color name="icon_sea">#8A5BB0</color>
+    <color name="icon_deep">#623B87</color>
+</resources>

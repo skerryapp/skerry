@@ -1,0 +1,19 @@
+Skerry
+Copyright (C) 2026 Skerry
+
+Skerry is free software under the GNU General Public License, version 3 only. See LICENSE.
+
+It uses these libraries, unchanged, under the Apache License 2.0
+(the full text is in app/src/main/res/raw/apache_2_0.txt):
+
+- AndroidX and Jetpack Compose, The Android Open Source Project
+- ZXing core, ZXing authors
+- Kotlin and kotlinx.coroutines, JetBrains s.r.o. and contributors
+- Guava ListenableFuture, The Guava Authors
+- JSpecify annotations, The JSpecify Authors
+
+The Gradle wrapper (gradlew, gradlew.bat and gradle/wrapper/) is part of Gradle,
+also under the Apache License 2.0.
+
+Only for the tests, and not part of the app: JUnit 4 (Eclipse Public License 1.0)
+and Robolectric (MIT License).

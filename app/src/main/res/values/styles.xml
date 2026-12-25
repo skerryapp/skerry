@@ -1,0 +1,12 @@
+<resources>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+    <!-- The bottom of the island screen is dark sea, in light colors too. -->
+    <style name="App.Island">
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

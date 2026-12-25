@@ -1,0 +1,100 @@
+package dev.nfckey.applock
+
+/** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
+const val NEWS_FOR = 26
+
+/** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
+val NEWS = mapOf(
+    NEWS_FOR to listOf(
+        "Printed QR codes, in Labs: give yours a name first. It then stays under Tags, so you can finish it later, or print it again if you lose the paper.",
+        "Emergency unlock moved to the bottom of the Help tab and has its own page. It works the same.",
+        "More Settings is sorted into groups, and \"Headphones and speakers\" on the Lock tab is now called \"$LISTEN\".",
+        "In Labs, \"Pause before an app\" is now called \"$PAUSE\", because that's when it works.",
+        "Black and white during a lock is no longer offered on Samsung phones, because they stay in color. If it was on, it's off now.",
+    ),
+    25 to listOf(
+        "Going out together? Open a planned outing and tap \"$INVITES\". They get a link that plans the same time on their phone, or helps them get ${BuildConfig.APP_NAME} first.",
+        "\"Save\" is back where you set times or plan an outing. If you go back without saving, ${BuildConfig.APP_NAME} asks first. Names of modes and tags have it too.",
+        "Swipe a planned outing or a mode's time to delete it, the way you delete a mode.",
+        "The Help tab fits on one screen. Contact and About ${BuildConfig.APP_NAME} each have their own page now.",
+    ),
+    24 to listOf(
+        "Plan an outing: open Outside under Modes and pick a day, a start and an end. Your phone then locks in Outside by itself, just that once.",
+        "New in More Settings: Labs, for optional extras. All of them are off until you turn them on.",
+        "Labs: a quiet pause of ${PauseActivity.MOMENT} seconds before the apps you choose, while your phone is unlocked. It can show ideas from your own list of things to do.",
+        "Labs: your whole phone in black and white during a lock. For Android 15 and later, and not every phone goes along, so there's a button to try it.",
+        "Your phone says \"mode\" after every mode's name, and names start with a capital, so it's always clear what is meant.",
+        "Usage access also saves at what hour you use an app, for a fuller Activity tab later. Your activity is private and stays on this phone.",
+        "Labs: print a QR code and scan it instead of tapping a tag.",
+    ),
+    23 to listOf(
+        "There's a new ready-made mode, Outside, for a walk, a hike or a ride. You lock it yourself when you head out, and it suggests maps, trail apps, music and your camera. No trail app yet? It shows you a few.",
+        "Help is tidier: the User guide and Common questions each have their own page.",
+        "An emergency unlock now asks you to type \"unlock\" first, so your phone can't unlock itself in a pocket.",
+        "During Sleep, ${BuildConfig.APP_NAME} and the Island home screen are always dark, also if you renamed Sleep.",
+        "The Island home screen lists your apps only if they all fit above the waves. Otherwise they're behind \"Show all apps\".",
+        "Voice typing that opens its own small window is never blocked anymore.",
+    ),
+    22 to listOf(
+        "\"Setup, step by step\" no longer asks about the Island home screen once you've answered.",
+        "Each mode's page counts its apps as extra, such as \"3 extra apps are allowed in Sleep.\", because your Always On apps open too.",
+        "Always On moved from Modes to its own page on the Lock tab, because it also counts for driving and headphones.",
+        "${BuildConfig.APP_NAME} now saves how long you use each app each day, for a fuller Activity tab later. It stays on this phone, and only happens with usage access on.",
+    ),
+    21 to listOf(
+        "While unlocked, the Lock tab shows what comes next, such as \"Next scheduled lock: Sleep mode at 22:00.\" Surprise locks stay a surprise.",
+        "Always On also suggests your texting app, which gets login codes too, and apps made for calling, such as Yolla.",
+        "Headphones and speakers now have their own page on the Lock tab, next to Driving, with their apps. It lists only what plays sound, so no watches. Yours keep working as you set them up.",
+        "Jellyfin is suggested there too.",
+        "Where you choose apps, it's clearer which are allowed in that mode and which are in Always On.",
+    ),
+    20 to listOf(
+        "New in More Settings: \"Save app list\". It makes a file that shows how your apps are sorted, where they're suggested and what you ticked. It goes nowhere unless you send it.",
+        "Activity says more clearly how long you used the apps you allow during your locks.",
+    ),
+    19 to listOf(
+        "Stranded is now called Hideaway. Its times and settings stay the same, and calls still come through. If you renamed yours, it keeps your name.",
+        "Headphones now add their apps to the mode that's on. With Spotify allowed in Headphones, it opens during Work too while they're connected. Only Hideaway stays free of apps.",
+        "Getting in your car locks your phone at once, even in the middle of a 15 or 30 minute unlock. Until you get out, only the apps you allowed under Driving open, whatever else is on.",
+        "The Island home screen now shows the right apps as soon as the car, headphones or another mode changes them.",
+        "A lock by hand now lasts until the next mode with set times starts. That mode then takes over, with its own apps and its own end.",
+        "Locking by hand says more clearly that you only choose which mode's apps to allow, and how long the lock lasts.",
+        "While locked, your phone says it in full: \"Locked in Work mode until 17:00.\"",
+        "Making your own mode starts with its name, and no longer suggests apps, as nobody can tell what the mode is for.",
+        "Sleep also suggests music apps that have podcasts or audiobooks, such as Spotify.",
+        "Driving no longer suggests ride, hiking or headphone apps, such as Uber, Komoot and Soundcore. If one is ticked there already, it stays until you untick it.",
+    ),
+    18 to listOf(
+        "Locking by hand now asks which mode to use each time, also soon after an unlock. Before, it could keep using the last one.",
+        "Headphones locks only while your headphones are connected. It's no longer a choice when you lock by hand.",
+        "The ready-made Weekend now locks by surprise, 3 hours a day. A Weekend you already have stays as it is.",
+        "Surprise modes, such as Hideaway and Weekend, take turns and never lock at the same time. Their totals add up, and setting one up says so.",
+        "When Hideaway interrupts Work, your phone names only Hideaway until it's over. Then Work goes on.",
+        "In Work and Weekend, all your apps are in one list again, without \"Distracting apps\" and \"Tick all\".",
+        "Sleep suggests only podcast and audiobook apps. Headphones also suggests the apps of the big headphone brands.",
+        "While locked, the Lock tab no longer invites you to unlock either.",
+        "You can now delete your last mode too, and start over.",
+    ),
+    17 to listOf(
+        "Times now follow the clock you see on your phone, even if it runs a few minutes fast or slow.",
+        "While locked, the Island home screen no longer invites you to unlock. A lock by hand says it has no end time.",
+        "Setting up a mode goes straight on: first its times, then its apps. It's added when you press \"Done\".",
+        "Nothing needs saving anymore: new times count once you leave their page. Every page has a back arrow at the top.",
+        "There's a new ready-made mode, Weekend, for Saturday and Sunday.",
+        "Going away? Open a mode and tap \"Pause\" to keep it from locking by itself for 1 to $MAX_DAYS_OFF days. It replaces the switch there.",
+        "The Island home screen now comes with every lock. If many apps stay open, they're behind \"Show all apps\".",
+    ),
+    16 to listOf(
+        "Each mode now holds its own times, together with its apps.",
+        "Need different hours on some days? Open the mode and tap \"Add another time\".",
+        "Two modes can't lock at the same hours anymore, except Hideaway, which locks by surprise.",
+    ),
+    15 to listOf(
+        "Locking by hand follows the times that are on, and ends when they do. At any other moment, ${BuildConfig.APP_NAME} asks which mode to use.",
+        "Each mode has one list: tick the apps to allow. Your modes still block the same apps, but apps you install from now on stay blocked until you tick them.",
+        "After you unlock, you see only your choices: 15 minutes, 30 minutes, or ending the lock early.",
+    ),
+)
+
+/** For someone coming from version [last], who may have passed over a few. */
+fun newsSince(last: Int) = NEWS.filterKeys { it > last }.toSortedMap(reverseOrder()).values.flatten()

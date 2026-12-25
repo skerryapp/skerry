@@ -1,0 +1,146 @@
+package dev.nfckey.applock
+
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.media.AudioManager
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LabsTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val social = "com.example.social"
+    private val tag = Key("k", "Fridge", "")
+
+    @Before fun fresh() {
+        Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "dev.nfckey.applock/dev.nfckey.applock.BlockerService")
+        listOf(social, "com.example.notes").forEach(::install)
+        Breather.opened(social, -Breather.VISIT * 2)
+        Repo.newCode = null; app.getSharedPreferences("app", 0).edit().remove("codeName").commit()
+        Repo.update { State(keys = listOf(tag), modes = listOf(Mode("w", "Work", setOf("com.example.notes"))), selected = "w", drivingFilled = true, listeningFilled = true) }
+    }
+
+    private fun install(pkg: String) {
+        val c = ComponentName(pkg, "$pkg.Main")
+        shadowOf(app.packageManager).run { addActivityIfNotPresent(c); addIntentFilterForActivity(c, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }) }
+    }
+
+    private val blocker by lazy { Robolectric.setupService(BlockerService::class.java) }
+    private fun opens(pkg: String): String? {
+        while (shadowOf(app).nextStartedActivity != null) Unit
+        blocker.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply { packageName = pkg; className = "$pkg.Main" })
+        return shadowOf(app).nextStartedActivity?.component?.className
+    }
+    private fun pass(minutes: Long) = ShadowSystemClock.advanceBy(Duration.ofMinutes(minutes))
+    private val pause = PauseActivity::class.java.name
+
+    @Test fun nothingIsOnFromTheStart() {
+        assertNull(opens(social))
+        State().run { assertTrue(pauseApps.isEmpty()); assertTrue(toDo.isEmpty()); assertFalse(gray) }
+        assertNull(Repo.newCode)
+    }
+
+    @Test fun onlyAppsYouChoseWaitAndOnlyOncePerVisit() {
+        Repo.edit { it.copy(pauseApps = setOf(social)) }
+        assertNull(opens("com.example.notes"))
+        assertEquals(pause, opens(social))
+        assertEquals("not opened yet", pause, opens(social))
+        Breather.opened(social)
+        assertNull(opens(social)); pass(4); assertNull("back soon", opens(social))
+        pass(4); assertNull("counted from the last time it was open", opens(social))
+        pass(6); assertEquals(pause, opens(social))
+    }
+
+    @Test fun neverDuringACallALockOrADrive() {
+        Repo.edit { it.copy(pauseApps = setOf(social, "com.example.notes")) }
+        val audio = app.getSystemService(AudioManager::class.java)
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        assertNull(opens(social)); audio.mode = AudioManager.MODE_NORMAL; pass(6)
+        Repo.connect { setOf(ANDROID_AUTO) }; Repo.update { it.unlock() }
+        assertFalse("a passenger", Repo.state.value.locked); assertNull(opens(social)); Repo.connect { emptySet() }; pass(6)
+        Repo.lockNow()
+        assertEquals(BlockedActivity::class.java.name, opens(social))
+        assertNull(opens("com.example.notes"))
+        Repo.update { it.unlock() }
+        assertNull("already in it when the lock ended", opens("com.example.notes"))
+        assertEquals("was blocked until now", pause, opens(social))
+    }
+
+    @Test fun theListIsYours() {
+        val s = State().withIdea(" Go for a walk ").withIdea("").withIdea("go for a walk").withIdea("Call Mom")
+        assertEquals(listOf("Go for a walk", "Call Mom"), s.toDo)
+        val all = s.copy(pauseApps = setOf(social), gray = true)
+        assertEquals(all, State.fromJson(all.toJson()))
+        assertEquals("it moves to a new phone", all.toDo, State().withSetup(all.setupFile(), 0, java.time.ZoneId.of("UTC"))!!.toDo)
+        assertTrue("never blocked, so never held up either", all.setAlwaysOn(social, true).pauseApps.isEmpty())
+    }
+
+    @Test fun colorsGoOnlyDuringALock() {
+        val s = State(keys = listOf(tag), modes = listOf(Mode("w", "Work", setOf("a"))), selected = "w", driving = Mode(DRIVING, "Driving", setOf("m")), gray = true)
+        val utc = java.time.ZoneId.of("UTC")
+        assertFalse(s.grayNow); assertTrue(s.lock(1).grayNow); assertFalse(s.lock(1).copy(gray = false).grayNow)
+        assertFalse("a timed unlock", s.lock(1).unlockForNow(2).grayNow)
+        assertFalse("the map", s.lock(1).connect(setOf(ANDROID_AUTO), 2, utc).reconcile(2, utc).grayNow)
+    }
+
+    @Test fun samsungPhonesStayInColor() {
+        val rules = app.getSystemService(android.app.NotificationManager::class.java)
+        shadowOf(rules).setNotificationPolicyAccessGranted(true)
+        Gray.forget(app); Repo.update { it.copy(gray = true).lock(1) }
+        assertEquals("on other phones it stays", 1, rules.automaticZenRules.size)
+        Gray.tidy(app); assertTrue(Repo.state.value.gray); assertTrue(Gray.possible)
+        org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
+        assertFalse(Gray.possible)
+        Gray.tidy(app)
+        assertFalse(Repo.state.value.gray); assertTrue(rules.automaticZenRules.isEmpty())
+        assertTrue("the lock goes on", Repo.state.value.locked)
+    }
+
+    @Test fun aPrintedCodeCanBeRead() {
+        val code = QrCode.make()
+        assertNotEquals(code, QrCode.make())
+        val paper = QrCode.picture(code, 300)
+        // Lying at an angle on a gray table, in the size of a camera picture.
+        val seen = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        Canvas(seen).run { drawColor(Color.GRAY); rotate(100f, 320f, 240f); drawBitmap(paper, 170f, 80f, null) }
+        val gray = ByteArray(640 * 480) { Color.green(seen.getPixel(it % 640, it / 640)).toByte() }
+        assertEquals(code, QrCode.read(gray, 640, 480))
+        assertNull(QrCode.read(ByteArray(640 * 480), 640, 480))
+    }
+
+    @Test fun aCodeCountsOnlyOnceScanned() {
+        Repo.update { it.copy(keys = emptyList()) }
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val code = QrCode.make(); Repo.newCode = code
+        fun scan(from: Screen, text: String) { a.screen = from; a.scan(); a.onCode(text); pass(1) }
+        scan(Screen.HOME, code); assertFalse("printed but never scanned", Repo.state.value.locked); assertEquals(Screen.SCAN, a.screen)
+        scan(Screen.QR, "SKERRY-OTHER"); assertTrue(Repo.state.value.keys.isEmpty())
+        Repo.codeName = "Shed"
+        scan(Screen.QR, code); assertEquals("named before it was made", "Shed", Repo.state.value.keys.single().name)
+        assertTrue(Repo.state.value.keys.single().printed); assertNull(Repo.newCode); assertEquals("to print it again", code, Repo.codes.values.single())
+        assertFalse("never in a setup file", code in Repo.state.value.toJson())
+        scan(Screen.HOME, code); assertTrue(Repo.state.value.locked); assertEquals(Screen.HOME, a.screen)
+        a.openCode(Repo.state.value.keys.single().id); assertEquals("never shown during a lock", Screen.HOME, a.screen)
+        scan(Screen.HOME, "https://example.com"); assertTrue(Repo.state.value.locked); assertEquals("keeps looking", Screen.SCAN, a.screen)
+        scan(Screen.HOME, code); assertFalse(Repo.state.value.locked); assertTrue(a.justUnlocked)
+        a.openCode(Repo.state.value.keys.single().id); assertEquals(Screen.QR, a.screen); assertEquals(code, a.codeOnPage())
+        Repo.edit { it.copy(keys = emptyList()) }; Repo.dropCodes(); assertTrue(Repo.codes.isEmpty())
+    }
+}

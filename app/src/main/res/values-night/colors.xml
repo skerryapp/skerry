@@ -1,0 +1,13 @@
+<resources>
+    <!-- "Heather", dark. -->
+    <!-- The chart_ ones are checked for contrast on the panel color and for color-blind readers. -->
+    <color name="ink">#221530</color>
+    <color name="panel">#36244A</color>
+    <color name="raised">#4A3561</color>
+    <color name="paper">#F9EFFB</color>
+    <color name="muted">#BFABCB</color>
+    <color name="accent">#DDA9E4</color>
+    <color name="chart_locked">#B673C6</color>
+    <color name="chart_screen">#C98A2E</color>
+    <color name="chart_grid">#55406B</color>
+</resources>
