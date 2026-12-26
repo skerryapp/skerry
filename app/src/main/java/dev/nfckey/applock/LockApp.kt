@@ -61,7 +61,7 @@ object Repo {
         flow.value = prefs.getString("state", null)?.let { saved ->
             // Whatever an update changed is saved at once: later on, more apps may be installed.
             State.fromJson(saved).openLists(::apps).also { s -> s.toJson().let { if (it != saved) prefs.edit(commit = true) { putString("state", it) } } }
-        } ?: State()
+        } ?: State(drivingOffUntil = FOREVER) // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
         fillBuiltIn()
         tick()
         showLook()

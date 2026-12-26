@@ -7,7 +7,7 @@ Skerry is an app blocker for Android 12 and later. Tap an NFC tag, or scan a QR 
 It has no ads, no accounts and no internet permission. What it saves stays on your phone.
 
 - **Install it:** https://skerryapp.github.io/fdroid/
-- **Contact:** steep.bean0458@fastmail.com
+- **Contact:** skerryapp@fastmail.com
 
 ## Building
 

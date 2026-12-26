@@ -129,6 +129,6 @@ fun DeleteMode(mode: Mode, state: State, onClose: () -> Unit, onDelete: () -> Un
 @Composable
 fun Everything(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
     Text("Only your Always On apps open", style = MaterialTheme.typography.titleLarge)
-    Text("For a little while, it's just you and your island. You're never cut off: phone calls and alarms work too.")
+    Text("For a little while, it's just you and your island. You're never cut off: phone calls and your phone's alarm clock work too.")
     Text("All other apps are blocked, also ones you install later, so there's nothing to choose here.", color = Muted)
 }

@@ -428,7 +428,7 @@ data class State(
     val lockLine get() = "Locked in ${lockedWith()}."
 
     /** Next to [lockLine], for anyone who worries about being cut off. */
-    val stillWorks get() = if (alwaysOn.isEmpty()) "Calls and alarms still work." else "Calls, alarms and Always On apps still work."
+    val stillWorks get() = if (alwaysOn.isEmpty()) "Phone calls and your alarm clock still work." else "Calls, alarms and Always On apps still work."
 
     /** Whether no app is allowed right now, as in Hideaway. */
     val hideaway get() = main.any { mode(it.mode).everything }

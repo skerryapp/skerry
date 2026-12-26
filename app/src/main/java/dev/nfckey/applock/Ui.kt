@@ -536,7 +536,7 @@ private fun AppList(a: MainActivity, mode: Mode, state: State) {
                 Card("Some apps are allowed", "${mode.summary()}, because they were ticked here before.", "Allow no apps", { edit { it.pick(emptySet()) }; list = false })
             }
             Text("Tick the apps to allow", Modifier.padding(top = 20.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold)
-            Text((if (state.alwaysOn.isEmpty()) "While locked, every other app is blocked, and so is any app you install later." else "Your Always On apps open too. Every other app is blocked, and so is any you install later.") + " Calls and alarms always work.", color = Muted)
+            Text((if (state.alwaysOn.isEmpty()) "While locked, every other app is blocked, and so is any app you install later." else "Your Always On apps open too. Every other app is blocked, and so is any you install later.") + " $CALLS", color = Muted)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)
             Text(
                 allowedLine(mode, state), color = if (mode.allowed.isEmpty()) Accent else Muted,
@@ -691,7 +691,7 @@ private fun PickMode(a: MainActivity, state: State) = Window("You're not in a sc
 private fun FinishMode(a: MainActivity, mode: Mode) {
     val close = { a.askSave = false }
     val empty = mode.allowed.isEmpty() && !mode.everything
-    Window(if (empty) "Allow no apps?" else "Add ${mode.spoken}?", if (empty) "Nothing is ticked in ${mode.spoken}, so only phone calls, alarms and your Always On apps would work." else null, close) {
+    Window(if (empty) "Allow no apps?" else "Add ${mode.spoken}?", if (empty) "Nothing is ticked in ${mode.spoken}, so only phone calls, your phone's alarm clock and your Always On apps would work." else null, close) {
         if (empty) {
             Button(onClick = close, Modifier.fillMaxWidth()) { Text("Choose apps") }
             OutlinedButton(onClick = a::saveMode, Modifier.fillMaxWidth()) { Text("Allow no apps") }

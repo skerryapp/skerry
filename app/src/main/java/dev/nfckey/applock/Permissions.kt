@@ -24,11 +24,11 @@ private const val P = "android.permission."
 val NEEDED = listOf(
     Permission("Accessibility", "Notices when you open a blocked app and covers it, closes floating videos and split screens, keeps Settings closed during a lock and shows the Island home screen. If you turn on \"Pause while unlocked\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them.", P + "BIND_ACCESSIBILITY_SERVICE",
         play = "Notices when you open a blocked app and covers it, closes floating videos and split screens, and shows the Island home screen. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock. If you turn on \"Pause while unlocked\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them."),
-    Permission("Device admin", "Stops $APP from being uninstalled during a lock. It has no other powers over your phone.", P + "BIND_DEVICE_ADMIN",
-        play = "If you turn on \"$PROTECTION\", this stops $APP from being uninstalled during a lock. It has no other powers over your phone."),
-    Permission("NFC", "Reads the tag that locks and unlocks your phone. Tags are never changed.", P + "NFC"),
 )
 val OPTIONAL = listOf(
+    Permission("NFC", "Reads the tag that locks and unlocks your phone, if you use one. Tags are never changed.", P + "NFC"),
+    Permission("Device admin", "If you turn it on, $APP can't be uninstalled during a lock. It has no other powers over your phone.", P + "BIND_DEVICE_ADMIN",
+        play = "If you turn on \"$PROTECTION\", this stops $APP from being uninstalled during a lock. It has no other powers over your phone."),
     Permission("Nearby devices (Bluetooth)", "Shows your paired devices, so you can pick your car or headphones, and notices when they connect. It doesn't search for other devices.", P + "BLUETOOTH_CONNECT"),
     Permission("Notification access", "Hides notifications from blocked apps during a lock, counts them, and brings them back afterwards. $APP doesn't keep what they say.", P + "BIND_NOTIFICATION_LISTENER_SERVICE"),
     Permission("Usage access", "Compares your screen time with your locked time on the Activity tab, saves which apps you use, how long and at what hour, and lets the backup blocker see which app is open. All of it stays on this phone.", P + "PACKAGE_USAGE_STATS"),
@@ -48,11 +48,10 @@ val AUTOMATIC = listOf(
 
 @Composable
 fun PermissionsScreen() = Page(
-    "Permissions", "Everything $APP may do on your phone, and why. It can't use the internet, so nothing it sees can leave this phone.",
+    "Permissions", "Everything $APP may do on your phone, and why. It can't use the internet, so nothing leaves this phone unless you send or save it yourself.",
 ) {
-    val choice = NEEDED.filter { BuildConfig.PLAY && it.title == "Device admin" }
-    Group("Needed for locking", NEEDED - choice.toSet())
-    Group("Only if you use the feature", choice + OPTIONAL)
+    Group("Needed for locking", NEEDED)
+    Group("Only if you use the feature", OPTIONAL)
     Group("Given by Android without asking", AUTOMATIC)
     Text("$APP can also see which apps are installed, so you can choose which ones to allow.", color = Muted)
 }

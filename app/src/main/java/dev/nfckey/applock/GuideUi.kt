@@ -19,12 +19,13 @@ import androidx.compose.ui.unit.dp
 private const val APP = BuildConfig.APP_NAME
 
 /** Only apps from outside a big store are held back like this. */
-private const val RESTRICTED = " If your phone says \"Restricted setting\", come back and open the app info: tap the three dots, choose \"Allow restricted settings\", then try again."
+private const val RESTRICTED = " If your phone says \"Restricted setting\", come back and open the app info: tap the three dots, choose \"Allow restricted settings\", then try again. Android holds this back for apps from outside a big store, so allow it only for apps you trust."
 val BLOCKING = "This lets $APP notice when you open a blocked app, and cover it. Find $APP in the list, maybe under \"Installed apps\", and switch it on." + if (BuildConfig.PLAY) "" else RESTRICTED
 const val FIRM = "Once you're locked, you're locked"
 /** Losing the tag is what people fear most, so every page, the website and F-Droid say this the same way. */
-const val WAY_OUT = "You have $EMERGENCY_PER_MONTH emergency unlocks each month. After that, you can still get out with a $WAIT_HOURS-hour wait. You're never locked out for good."
-const val LOST = "Lost your tag or code? $WAY_OUT"
+const val WAY_OUT = "You have $EMERGENCY_PER_MONTH emergency unlocks each month, in $APP's Help tab. After that, you can still get out with a $WAIT_HOURS-hour wait. You're never locked out for good."
+const val NO_KEY = "Can't get to your tag or code?"
+const val LOST = "$NO_KEY $WAY_OUT"
 const val AGAIN = "Your phone unlocks for $DEFAULT_UNLOCK minutes, then locks again by itself. You can also choose 30 minutes, or end the lock."
 const val COMPARE = "The Activity tab compares your screen time with your locked time. That way you can see if you're reaching your goals, or if your $APP settings need adjusting."
 const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too. While you're unlocked, you can switch this off or uninstall $APP at any time."
@@ -38,9 +39,11 @@ const val OFF_SWITCH = "Pick your off switch"
 
 // The website and F-Droid say these the same way, so change them together.
 const val NAME_IS = "A skerry is a small, rocky island, set apart by the sea, where seals rest and seabirds nest. $APP turns your phone into one: quiet, with only what you need, and a little distance from the noise."
-const val CALM = "It can feel strange to lock your phone at first. But calls and alarms always work, and so do the apps you choose. Most of the rest can wait."
+const val CALLS = "Phone calls and your phone's alarm clock always work."
+const val OTHER_CALLS = "Texts, WhatsApp calls and other alarm apps need to be in Always On."
+const val CALM = "It can feel strange to lock your phone at first. But phone calls and your phone's alarm clock always work, and so do the apps you choose. Most of the rest can wait."
 const val KEEP = "Lock away the scrolling. Keep what you need."
-const val KEEP_WHY = "Calls and alarms always work. So do the apps you mark as Always On, like your child's school, your bank or your messages."
+const val KEEP_WHY = "$CALLS So do the apps you mark as Always On, like your child's school, your bank or your messages."
 const val AWAY = "The off switch is in another room."
 const val AWAY_WHY = "Do Not Disturb, focus modes and most app blockers can be switched off in seconds, right on your phone. With $APP, you have to get up and walk to your NFC tag or printed QR code."
 const val CODE_IS = "Free, all you need is a printer. It's a square pattern that your phone's camera reads. No printer? Try a library, a copy shop or a friend."
@@ -52,9 +55,9 @@ const val TAG_SEARCH = "• \"NTAG213 sticker\" for a wall, a desk or a drawer\n
 
 /** The whole idea in three pictures, for people who have never seen anything like it. */
 private val HOW = listOf(
-    Triple(R.drawable.teach_place, "Put it out of reach", "Stick a printed QR code or an NFC tag somewhere you have to walk to, like the fridge or the front door."),
-    Triple(R.drawable.teach_lock, "Tap or scan to lock", "Now only the apps you chose still open."),
-    Triple(R.drawable.teach_unlock, "Walk back to unlock", "Tap or scan again. $AGAIN"),
+    Triple(R.drawable.teach_place, "Put your tag or code out of reach", "Stick it on the fridge, or anywhere else you have to walk to. Your phone stays with you."),
+    Triple(R.drawable.teach_lock, "Tap the tag or scan the code", "Your phone locks, and only the apps you chose still open."),
+    Triple(R.drawable.teach_unlock, "Walk back to unlock", "Go back to your tag or code, and tap or scan again. $AGAIN"),
 )
 
 /** A screen of the guided setup, in this order. One that is [done] already is passed over. */
@@ -62,7 +65,7 @@ private enum class Step(
     val title: String, val why: String, val action: String, val done: (MainActivity, State) -> Boolean, val go: MainActivity.() -> Unit,
     val more: Pair<String, MainActivity.() -> Unit>? = null, val onSkip: () -> Unit = {},
 ) {
-    ALWAYS("Which apps must always work?", "$CALM\n\nSo first, pick the apps you always need, like your child's school, your bank or your messages. These Always On apps open during every lock. For each mode you set up, such as Work or Sleep, you can allow more apps.", "Choose apps", { _, s -> s.alwaysOn.isNotEmpty() }, { screen = Screen.ALWAYS_ON }),
+    ALWAYS("Which apps must always work?", "$CALM\n\nSo first, pick the apps you always need, like your child's school, your bank or your messages. These Always On apps open during every lock. $OTHER_CALLS\n\nFor each mode you set up, such as Work or Sleep, you can allow more apps.", "Choose apps", { _, s -> s.alwaysOn.isNotEmpty() }, { screen = Screen.ALWAYS_ON }),
     TAG(OFF_SWITCH, "It locks your phone, and it's the way to unlock it again. Both kinds work the same. Nothing locks until you've added one.", "", { _, s -> s.keys.isNotEmpty() }, {}),
     MODE("Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed during a lock. It can also lock your phone by itself, if you set it up that way. You can have as many as you like.", "Pick a mode", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
     APPS("Choose which apps to allow", "Tick the apps that still open during a lock. Your mode has none yet.", "Choose apps", { _, s -> s.noMode || s.modes.any { it.filled } }, { editMode(Repo.state.value.current.id) }),
@@ -74,8 +77,15 @@ private enum class Step(
     // It's on already, so this one is about having answered it.
     HOME(ISLAND, "During a lock, your home screen becomes a peaceful island: just the time and the apps you allow.\n\nYou can switch it on or off in More Settings.", "", { _, _ -> Repo.islandAsked }, {}),
     CAR(
-        "Do you drive?", "Your phone can lock by itself in the car, and open only maps and audio. Pick your car here. With Android Auto it works without this.", "Pick your car",
-        { _, s -> s.drivingCars.isNotEmpty() }, { screen = Screen.DRIVING_CARS }, onSkip = { Repo.carAsked = true },
+        "Do you drive?", "Your phone can lock by itself in the car, and open only maps and audio. It's off unless you turn it on.\n\nPick your car on the next page. With Android Auto it works without that.", "Turn on Driving",
+        // Android Auto needs no car picked, so having seen that page is enough.
+        { _, s -> s.drivingOn(SteadyClock.now()) && (Repo.carAsked || s.drivingCars.isNotEmpty()) },
+        { Repo.edit { it.copy(drivingOffUntil = 0) }; Repo.carAsked = false; screen = Screen.DRIVING_CARS },
+        onSkip = { Repo.carAsked = true; Repo.edit { it.copy(drivingOffUntil = FOREVER) } },
+    ),
+    AUDIO(
+        "Do you use speakers or headphones?", "Your phone can lock by itself while they're connected, and open only music, podcasts and the like. That way you can listen without scrolling. It's off unless you pick a device.", "Pick a device",
+        { _, s -> s.devices(s.listening).isNotEmpty() }, { screen = Screen.LISTENING },
     ),
     QUIET(
         "Hide notifications", "Hides notifications from blocked apps during a lock, counts them, and brings them back afterwards. $APP doesn't keep what they say. Find $APP in the list and switch it on.", "Open settings",
@@ -110,8 +120,8 @@ fun Guide(a: MainActivity, state: State) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp), Arrangement.spacedBy(8.dp)) {
-                    Text("Lost your tag or code?", fontWeight = FontWeight.SemiBold)
-                    Text(WAY_OUT, color = Muted)
+                    Text(NO_KEY, fontWeight = FontWeight.SemiBold)
+                    Text(WAY_OUT, color = Muted, style = MaterialTheme.typography.bodyMedium)
                 }
                 // With nothing left to do, there is no next page.
                 Button(onClick = { Repo.guideRead = true; if (step == null) leave() else how = false }) { Text(if (step == null) "Done" else "Next") }

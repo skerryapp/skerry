@@ -1,11 +1,16 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 29
+const val NEWS_FOR = 30
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "Driving is now off until you turn it on, and the setup offers it, together with $LISTEN. Yours stays the way you have it.",
+        "Always On says what needs to be in there to keep working: texts, WhatsApp calls and other alarm apps. $CALLS",
+        "The setup, Help and Permissions are more exact, such as about what your car's screen may show.",
+    ),
+    29 to listOf(
         "Clearer words, and nothing works differently: the setup and Help now say the same about a lost tag or code. $WAY_OUT",
         "They also say sooner that your phone locks again by itself after you unlock it, unless you end the lock.",
         "Your Always On apps open in Hideaway too, as they always did. Now it says so.",
