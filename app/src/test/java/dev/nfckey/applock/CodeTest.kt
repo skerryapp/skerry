@@ -16,6 +16,7 @@ import java.time.Duration
 @Config(sdk = [35])
 class CodeTest {
     @Test fun anUnfinishedCodeWaitsUnderTagsAndLocksNothing() {
+        Repo.agreed = true
         Settings.Secure.putString(RuntimeEnvironment.getApplication().contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         Repo.welcomed = true; Repo.guide(false); Repo.carAsked = true
         Repo.update { State(modes = listOf(Mode("w", "Work", setOf("com.example.notes"))), selected = "w", drivingFilled = true, listeningFilled = true) }

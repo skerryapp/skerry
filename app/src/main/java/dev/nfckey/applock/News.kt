@@ -1,11 +1,19 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 27
+const val NEWS_FOR = 28
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "Before app blocking is switched on, ${BuildConfig.APP_NAME} now says exactly what it sees and does, and asks if you agree. If yours is already on, nothing changes.",
+        "The setup now starts with the apps that must always work, and explains tags and printed codes with pictures. To see it, or show it to someone: \"Setup, step by step\", in More Settings.",
+        "The lock screens say that calls, alarms and your Always On apps still work, and a lock by hand says it lasts \"until you end it\".",
+        "There's a privacy policy at the bottom of the Help tab.",
+        "${BuildConfig.APP_NAME} also works on phones without NFC, with a printed QR code.",
+        "If the backup blocker has to take over, a short message on the screen says so.",
+    ) + if (BuildConfig.PLAY) listOf("Whether ${BuildConfig.APP_NAME} can be uninstalled during a lock is now your choice: see \"$PROTECTION\" in More Settings. If you had it on, it stays on.") else emptyList(),
+    27 to listOf(
         "If it's time for a mode but it isn't locking, the Lock tab and the mode say why, such as \"Ended early\" or \"Paused\". You can start it again from the mode's page.",
         "The three ways to lock are together on the Lock tab: your tag, the icon and your QR code. Making a QR code moved from Labs to Tags, in More Settings.",
         "Many apps allowed? The Island home screen now has one line for the mode's apps, such as \"Outside apps\", and one for Always On.",

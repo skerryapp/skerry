@@ -23,6 +23,7 @@ class HoldToLockTest {
         Repo.welcomed = true
         Repo.update { State(keys = listOf(Key("k", "Key 1", "")), modes = listOf(Mode(FIRST_MODE, "Everyday", allowed = setOf("before")))) }
         val app = RuntimeEnvironment.getApplication()
+        Repo.agreed = true
         Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services",
             ComponentName(app, BlockerService::class.java).flattenToString())
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()

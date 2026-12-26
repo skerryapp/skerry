@@ -12,20 +12,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
 private const val APP = BuildConfig.APP_NAME
 
-/** For people opening the app for the first time. [ABOUT_SKERRY] is the whole story. */
-const val SKERRY = "A skerry is a small island, set apart by the sea, where seals rest and seabirds nest. $APP gives you the same thing: a little distance from the noise."
 /** Agreed word for word. */
 private const val MISSION = "$APP is here to get people off their phones and back to their lives. Less scrolling, and more time for the people you love, the outdoors and a quiet mind. The best thing this app can do is help you forget your phone for a while."
-private const val ABOUT_APP = "Tap a tag, and only the apps you chose stay open. You decide which ones, and when.\n\n" +
+private const val ABOUT_APP = "Tap a tag or scan a code you printed, and only the apps you chose stay open. You decide which ones, and when.\n\n" +
     "It has no ads and no accounts, and it can't go online. What it saves stays on your phone."
 private const val ABOUT_SKERRY = "A skerry is a small, rocky island, set apart by the sea, where seals rest and seabirds nest. $APP gives you the same thing: a little distance from the noise.\n\n" +
     "The word comes from Orkney and Shetland, the islands off the north of Scotland, and before that from the Vikings' Old Norse \"sker\". Norway, Sweden and Finland have thousands of them, and you'll find them in Scotland, Ireland, Alaska and on other rocky coasts around the world.\n\n" +
@@ -33,11 +28,14 @@ private const val ABOUT_SKERRY = "A skerry is a small, rocky island, set apart b
 const val TAGLINE = "Lock your phone. Find your island."
 
 /** Public, and made only for this app. */
-private const val CONTACT = "steep.bean0458@fastmail.com"
+const val CONTACT = "steep.bean0458@fastmail.com"
 
 // Keep these in step with the app: read through both lists whenever a feature is added or changed.
 private val GUIDE = listOf(
-    "What you need" to "$WHAT_TAG On metal, like a fridge, use a tag made for metal.",
+    "What you need" to "An off switch that isn't on your phone. Keep it somewhere you have to walk to. There are two kinds, they work the same, and you can use both:\n\n" +
+        "• Print a QR code. $CODE_IS It also works on phones without NFC.\n" +
+        "• Use an NFC tag. $TAG_IS $TAG_WORKS On metal, like a fridge, use one made for metal.\n\n" +
+        "You find both under Tags, in More Settings.",
     "Lock and unlock" to "There are three ways to lock your phone:\n" +
         "• Tap your tag on the back of your phone\n" +
         "• Hold the round icon on the Lock tab, or tap the Quick Settings button\n" +
@@ -48,8 +46,9 @@ private val GUIDE = listOf(
         "A surprise lock doesn't end a lock by hand, it only interrupts it. Say you locked by hand with Work's apps, and Hideaway comes up for 20 minutes. No apps are allowed during those 20 minutes, and then Work's apps open again.\n\n" +
         "While unlocked, the Lock tab shows the next mode with set times, such as \"Next scheduled lock: Sleep mode at 10:00 PM\". It never mentions modes that lock by surprise.\n\n" +
         "It also says so when a mode is paused, or when it's time for one but it isn't locking, such as \"Work mode is off until 5:00 PM, because you ended it early.\"\n\n" +
-        "Without a tag, nothing ever locks your phone. You can still set everything up first: it's kept, and starts once you add a tag.",
-    FIRM to "During a lock, you can't switch $APP off, and your phone's Settings stay closed. You can't uninstall it either, once you've turned on Device admin, which the setup asks for. $EARLY\n\n" +
+        "Without a tag or a printed code, nothing ever locks your phone. You can still set everything up first: it's kept, and starts once you add one.",
+    FIRM to (if (BuildConfig.PLAY) "With \"$PROTECTION\" on, you can't switch $APP off or uninstall it during a lock, and your phone's Settings stay closed. The setup asks if you want this, and it's in More Settings, where you can turn it on or off while your phone is unlocked. With it off, $APP blocks your apps just the same, but it can be switched off or uninstalled in the middle of a lock."
+        else "During a lock, you can't switch $APP off, and your phone's Settings stay closed. You can't uninstall it either, once you've turned on Device admin, which the setup asks for.") + " $EARLY\n\n" +
         "There is a last resort, for extreme emergencies only: if you've lost your tag and have also used all $EMERGENCY_PER_MONTH emergency unlocks, you can start a $WAIT_HOURS-hour wait under \"Emergency unlock\", on the Help tab. Your phone unlocks when it's over.",
     "After you unlock" to "Right after the tap, $APP asks how long to unlock: ${minutesLabel(DEFAULT_UNLOCK)}, ${minutesLabel(30)}, or end the lock early. If you don't choose, it's ${minutesLabel(DEFAULT_UNLOCK)}.\n\n" +
         "Ending it early ends only the lock you're in. Later times, driving, headphones and speakers still lock your phone, and so does a mode that locks by surprise, such as Hideaway.\n\n" +
@@ -58,7 +57,7 @@ private val GUIDE = listOf(
     "Choose apps" to "Open Modes, then a mode, and tick the apps to allow. Every other app is blocked while that mode locks your phone, and so is any app you install later, until you tick it.\n\n" +
         "The line above the list counts the extra apps: the ones this mode allows on top of your Always On apps. The apps you allowed come first, and the phone's own apps are at the bottom, under \"System apps\". Sleep also has \"Suggested\" at the top: podcast and audiobook apps, including music apps that have them, such as Spotify. Outside suggests maps, trail and weather apps, activity trackers, your camera, and whatever plays. Nothing is ticked for you.\n\n" +
         "For some apps, Android says what kind they are. For the others, $APP knows the biggest ones by name, so a smaller one may be under \"Your apps\" instead.",
-    "Modes" to "A mode, such as Work or Sleep, says which apps are allowed and when your phone locks. Modes run by themselves, so there's nothing to switch.\n\n" +
+    "Modes" to "A mode, such as Work or Sleep, says which apps are allowed, and when your phone locks by itself, if you set it up that way. Modes with times run by themselves, so there's nothing to switch.\n\n" +
         "You only choose one yourself when you lock by hand and none is on, to say which apps to allow until the next one starts.\n\n" +
         "When two modes overlap, only the apps that both allow open. If Hideaway comes up during Work, for example, no apps are allowed until it ends, and then Work goes on. Your phone names only Hideaway during that time: \"Locked in Hideaway mode until 1:45 PM.\" In the car, Driving replaces every other mode until you get out: only its own apps open. A planned outing replaces the other modes too, until it's over.\n\n" +
         "Headphones and speakers add to a mode instead. If you allowed Spotify for them, it opens during Work too while they're connected, next to your Work apps, and your phone says \"Locked in Work mode until 5:00 PM, with Headphones.\" In Hideaway they add nothing: it's there to let your brain rest.\n\n" +
@@ -68,7 +67,7 @@ private val GUIDE = listOf(
         "Going out on Saturday? Open Modes, then Outside, and tap \"Plan an outing\". Pick the day, a start and an end, and press \"Save\". Outside then locks by itself, just that once, and the plan is gone when it's over. If another mode is on by then, Outside takes its place, and the other one goes on afterwards. Only Driving still comes first. You can change a plan at any time while your phone is unlocked, or swipe it to delete it, and also plan more than one.\n\n" +
         "Going with someone? Open the plan, tap \"$INVITES\" and choose the app to send it with. They get a link to a small web page that opens $APP with the day and time filled in, or shows them how to get it. They pick one of their own modes and press \"Save\". An invite never locks a phone or changes anything by itself: it waits on the Lock tab until it's answered or over. Each of you can still end your own lock early, and $APP can't tell who joined, because it doesn't go online. The link holds only the day and time: not your name, your mode or your apps.\n\n" +
         "No app for finding trails yet? Then Outside lists a few under \"Apps for going outside\". Tapping one opens its page in your phone's app store. $APP itself doesn't go online, and isn't paid by or connected to the makers of these apps. The list goes away once you have one.",
-    "Always On" to "On the Lock tab. For apps that must keep working, like a smoke alarm, a password manager or your texting app, and quick tools you may need at any moment, like the camera or a translator. Your texting app and apps made for calling, such as Yolla, are suggested there too, but nothing is ticked for you. They're never blocked, and their notifications never hidden, whatever locks your phone: a mode, driving or headphones. For an app you need only in some modes, like Maps, allow it in those modes instead.",
+    "Always On" to "On the Lock tab, and the first thing the setup asks. For apps that must keep working, like your child's school, your bank, a smoke alarm, a password manager or your texting app, and quick tools you may need at any moment, like the camera or a translator. Your texting app and apps made for calling, such as Yolla, are suggested there too, but nothing is ticked for you. They're never blocked, and their notifications never hidden, whatever locks your phone: a mode, driving or headphones. For an app you need only in some modes, like Maps, allow it in those modes instead.",
     "Quick Settings button" to "Add it from More Settings. One tap locks your phone, the same as holding the round icon. When no mode is on, it opens $APP to ask which one. It lights up while locked, and tapping it then only opens $APP. Press and hold it to open $APP.",
     "When a mode locks" to "Open Modes, then a mode. Its times are at the top, above its apps. \"The whole time\" locks from start to finish.\n\n" +
         "\"By surprise\" is how Hideaway and Weekend lock, unless you change that: it splits a total, such as 2 hours a day, into locks you don't see coming. None is longer than the longest single lock you set. Time you skip with your tag isn't added back.\n\n" +
@@ -109,10 +108,15 @@ private val GUIDE = listOf(
 )
 
 private val QUESTIONS = listOf(
-    "I lost my tag, or left it somewhere" to "Open \"Emergency unlock\", at the bottom of the Help tab. It asks you to type \"unlock\", so that it never happens by accident. You get $EMERGENCY_PER_MONTH each calendar month, and your phone won't lock again after ${minutesLabel(DEFAULT_UNLOCK)} as it does with a tag. Adding a second tag as a spare is a good idea.",
+    "I can't lock my phone, I have apps I need" to "They stay open. Calls and alarms always work, and so do the apps you mark as Always On, on the Lock tab, like your child's school, your bank or your messages. Apps you need only at some moments, you allow in those modes.",
+    "Can I lock myself out for good?" to "No. Your tag or printed code always unlocks your phone. If you can't get to it, you have $EMERGENCY_PER_MONTH emergency unlocks each month, and a last resort after those. Calls and alarms work the whole time. And nothing ever locks your phone until you've added a tag or a printed code yourself.",
+    "Is a lock the same as my screen lock?" to "No. Your PIN, pattern or fingerprint stays as it is, and $APP never asks for it. When $APP says your phone is locked, it means that only the apps you chose still open. You can turn on your screen, see the time and make calls as always.",
+    "Why not just use Do Not Disturb or another app blocker?" to "$AWAY $AWAY_WHY",
+    "I lost my tag or printed code, or left it somewhere" to "Open \"Emergency unlock\", at the bottom of the Help tab. It asks you to type \"unlock\", so that it never happens by accident. You get $EMERGENCY_PER_MONTH each calendar month, and your phone won't lock again after ${minutesLabel(DEFAULT_UNLOCK)} as it does with a tag. Adding a second tag as a spare is a good idea.",
     "What if I run out of emergency unlocks?" to "This is the last resort, for extreme emergencies: open \"Emergency unlock\", at the bottom of the Help tab, and tap \"I've lost my tag\". That button appears once your emergency unlocks are used up. Your phone unlocks $WAIT_HOURS hours later and stays unlocked. Your modes' times, driving and device locks are switched off, not deleted, until you turn them back on, so you have time to add a new tag. Using your tag or tapping Cancel stops the wait.",
     "What always works while locked?" to "Phone calls, alarms, your home screen, any apps in Always On, and your keyboards. That means every keyboard switched on in your phone's settings, also ones you installed yourself, such as HeliBoard. Voice typing works too, such as FUTO Voice Input, whether it's switched on as a keyboard or opens its own small window.",
-    "Why won't Settings open while locked?" to "Otherwise $APP could be switched off there. Settings opens again when you unlock.",
+    "Why won't Settings open while locked?" to if (BuildConfig.PLAY) "That's because \"$PROTECTION\" is on: otherwise $APP could be switched off there. Settings opens again when you unlock. You can turn this off in More Settings while your phone is unlocked."
+        else "Otherwise $APP could be switched off there. Settings opens again when you unlock.",
     "Nothing happens when I tap my tag" to "Wake and unlock the screen first, and check that NFC is on. Hold the tag still against the upper half of the phone's back. A thick or metal case can get in the way.",
     "Blocked apps still open" to "Look at the Lock tab. If app blocking has been switched off, a card there takes you to the right switch. Also check that the app isn't ticked in the mode that locks your phone, and isn't in Always On.",
     "Can't I just use the website instead?" to "Not if your browsers are blocked too, and they are unless you tick them. $APP blocks whole apps, not single websites, because it never looks at what you read.",
@@ -121,13 +125,12 @@ private val QUESTIONS = listOf(
     "Can I change settings while locked?" to "No. Unlock first, then change your modes and their times, or pause a mode for a while.",
     "Does changing the phone's clock end a lock?" to "No. $APP follows your phone's clock only while that is right to within a few minutes. Otherwise it keeps its own time, also without a connection, and tells you on the Lock tab. So changing the clock or time zone doesn't end a lock, make an unlock last longer or add emergency unlocks.",
     "Why is an app I just installed blocked?" to "Apps installed after you lock stay blocked until that lock is over, in every mode, even if you unlock for a few minutes in between. After that, each mode keeps it blocked until you tick it there.",
-    "Which tags should I buy?" to "Any online shop has them, usually in packs. Search for:\n" +
-        "• \"NTAG213 sticker\" for a wall, a desk or a drawer\n" +
-        "• \"NTAG215 key fob\" for a hook or a bag\n" +
-        "• \"on-metal NFC tag\" for a fridge or anything metal\n\n" +
+    "Which tags should I buy?" to "Any shop you like. We don't sell them. They cost very little and usually come in packs. Search for:\n" +
+        "$TAG_SEARCH\n\n" +
         "Most other NFC tags and cards work too. A few change their ID with every tap and can't be used. $APP tells you if yours is one of them.",
-    "What can $APP see about me?" to "It sees which apps are on your screen, including floating windows, but doesn't look at what is in them. If you hide notifications, it counts them without keeping what they say. If you switch on usage access, it saves which apps you use, how long and at what hour. The camera is used only while you scan a printed code, and no picture is kept. $APP has no internet access and no account, so everything stays on this phone, except what you send yourself, such as feedback or an invite. Permissions, on the Help tab, explains each one.",
-    "How do I uninstall it?" to "Unlock your phone, then uninstall it like any other app. If Android refuses, search Settings for \"device admin\", switch $APP off there, and try again.",
+    "What can $APP see about me?" to "It sees which apps are on your screen, including floating windows, but doesn't look at what is in them. If you hide notifications, it counts them without keeping what they say. If you switch on usage access, it saves which apps you use, how long and at what hour. The camera is used only while you scan a printed code, and no picture is kept. $APP has no internet access and no account, so everything stays on this phone, except what you send yourself, such as feedback or an invite. Permissions, on the Help tab, explains each one, and the Privacy policy, at the bottom of that tab, has the whole story.",
+    "How do I uninstall it?" to "Unlock your phone, then uninstall it like any other app. If Android refuses, " +
+        (if (BuildConfig.PLAY) "turn off \"$PROTECTION\" in More Settings" else "search Settings for \"device admin\", switch $APP off there,") + " and try again.",
 )
 
 @Composable
@@ -136,25 +139,25 @@ fun HelpTab(a: MainActivity, state: State) = Column(
 ) {
     Text("Help", style = MaterialTheme.typography.headlineSmall)
     Row2("User guide", "", "How everything works") { a.screen = Screen.GUIDE }
-    Row2("Common questions", "", "Lost tags, blocked apps and more") { a.screen = Screen.QUESTIONS }
+    Row2("Common questions", "", "Staying reachable, lost tags and more") { a.screen = Screen.QUESTIONS }
     Row2("Permissions", "", "What $APP may do, and why") { a.screen = Screen.PERMISSIONS }
     Row2("Contact", "", "Report a problem or share an idea") { a.screen = Screen.CONTACT }
     Row2("About $APP", "", "What it's for, and why it's called that") { a.screen = Screen.ABOUT }
     // Last on purpose: easy to find, but not asking to be used.
-    Row2("Emergency unlock", "", if (state.waitUntil != 0L) "Your phone unlocks at ${clock(state.waitUntil)}" else "If you can't get to your tag") { a.screen = Screen.EMERGENCY }
-    VersionLine { a.screen = Screen.LICENSES }
+    Row2("Emergency unlock", "", if (state.waitUntil != 0L) "Your phone unlocks at ${clock(state.waitUntil)}" else "If you can't get to your tag or code") { a.screen = Screen.EMERGENCY }
+    VersionLine(a)
 }
 
-/** Small, as few people need it, but as tall as a button, so it's easy to hit. */
+/** Small, as few people need them, but as tall as buttons, so they're easy to hit. */
 @Composable
-private fun VersionLine(onClick: () -> Unit) = Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).heightIn(min = 48.dp), Alignment.Center) {
-    Text(
-        buildAnnotatedString {
-            append("$APP ${BuildConfig.VERSION_NAME} · ")
-            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append("Licenses") }
-        },
-        color = Muted, style = MaterialTheme.typography.bodySmall,
-    )
+private fun VersionLine(a: MainActivity) = Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
+    @Composable
+    fun Link(name: String, screen: Screen) = Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { a.screen = screen }.heightIn(min = 48.dp).padding(horizontal = 10.dp), Alignment.Center) {
+        Text(name, color = Muted, textDecoration = TextDecoration.Underline, style = MaterialTheme.typography.bodySmall)
+    }
+    Text("$APP ${BuildConfig.VERSION_NAME}", color = Muted, style = MaterialTheme.typography.bodySmall)
+    Link("Privacy policy", Screen.PRIVACY)
+    Link("Licenses", Screen.LICENSES)
 }
 
 @Composable
@@ -174,6 +177,7 @@ fun AboutPage() = Page("About $APP", null) {
     Heading("Why it's called $APP")
     Text(ABOUT_SKERRY, color = Muted)
     Text(TAGLINE, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+    Text("Proudly from Portugal.", color = Muted, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -195,7 +199,7 @@ fun EmergencyPage(a: MainActivity, state: State) {
         "Emergency unlock",
         when {
             waiting -> "Your phone ${waitLabel(state.waitUntil)}, and then stays unlocked. Using your tag stops this wait."
-            left > 0 -> "Unlocks your phone without your tag.\n$left of $EMERGENCY_PER_MONTH left this month."
+            left > 0 -> "Unlocks your phone if you can't get to your tag or printed code.\n$left of $EMERGENCY_PER_MONTH left this month."
             state.locked -> "You've used all $EMERGENCY_PER_MONTH for this month. For extreme emergencies, such as a lost tag, there is a last resort: your phone can unlock after a $WAIT_HOURS-hour wait."
             else -> "You've used all $EMERGENCY_PER_MONTH for this month."
         },

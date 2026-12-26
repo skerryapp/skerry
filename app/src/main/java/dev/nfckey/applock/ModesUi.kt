@@ -34,7 +34,7 @@ fun Modes(a: MainActivity, state: State) = Column(
     var held by remember { mutableStateOf<Mode?>(null) }
     held?.let { OnHold(it, state) { held = null } }
     Text("Modes", style = MaterialTheme.typography.headlineSmall)
-    Text("Each mode has its own apps and its own times." + if (!state.noMode) " Swipe one to delete it." else "", color = Muted)
+    Text(if (state.noMode) "A mode, such as Work or Sleep, says which apps stay open. It can also lock your phone by itself, if you set it up that way." else "Each mode has its own apps and its own times. Swipe one to delete it.", color = Muted)
     NeedsKey(a, state, mode = false)
     if (state.autoOff) Text(AUTO_OFF, color = Accent)
     if (!state.noMode) state.modes.forEach { m ->

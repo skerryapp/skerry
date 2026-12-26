@@ -23,6 +23,8 @@ abstract class NfcActivity : ComponentActivity() {
     var nfcOn by mutableStateOf(true)
         private set
 
+    val hasNfc get() = NfcAdapter.getDefaultAdapter(this) != null
+
     abstract fun onTag(tag: ScannedTag)
 
     override fun onResume() {

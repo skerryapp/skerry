@@ -14,7 +14,7 @@ const val INVITES = "Invite someone"
  */
 object Invite {
     /** Opens [BuildConfig.APP_NAME], or says how to get it. It reads the same code, so change both together. */
-    const val PAGE = "https://skerryapp.github.io/fdroid/together/"
+    val PAGE = if (BuildConfig.PLAY) "https://skerryapp.github.io/skerry/together/" else "https://skerryapp.github.io/fdroid/together/"
     private const val SCHEME = "skerry"
     private const val MINUTE = 60_000L
     private const val SHORTEST = 5

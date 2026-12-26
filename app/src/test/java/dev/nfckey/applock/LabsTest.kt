@@ -30,6 +30,7 @@ class LabsTest {
     private val tag = Key("k", "Fridge", "")
 
     @Before fun fresh() {
+        Repo.agreed = true
         Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         listOf(social, "com.example.notes").forEach(::install)
         Breather.opened(social, -Breather.VISIT * 2)
@@ -123,6 +124,22 @@ class LabsTest {
         val gray = ByteArray(640 * 480) { Color.green(seen.getPixel(it % 640, it / 640)).toByte() }
         assertEquals(code, QrCode.read(gray, 640, 480))
         assertNull(QrCode.read(ByteArray(640 * 480), 640, 480))
+    }
+
+    /** The saved picture on a computer screen: a dark room around it, washed-out black, a glow on one side, screen dots, and held a little crooked. */
+    @Test fun aCodeOnAnotherScreenCanBeRead() {
+        val code = QrCode.make()
+        for (degrees in listOf(-12f, 0f, 9f)) for (wide in listOf(260, 380)) {
+            val view = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.rgb(20, 20, 25)) }
+            val picture = Bitmap.createScaledBitmap(QrCode.picture(code, 1200), wide, (wide * QrCode.TALL).toInt(), true)
+            Canvas(view).apply { rotate(degrees, 320f, 240f); drawBitmap(picture, 320f - wide / 2, 240f - picture.height / 2, null) }
+            val gray = ByteArray(640 * 480) { i ->
+                val x = i % 640; val y = i / 640
+                val dots = if (x % 3 == 0 || y % 3 == 0) 0.88 else 1.0
+                ((45 + Color.green(view.getPixel(x, y)) * 0.55 + x * 0.07) * dots).toInt().coerceIn(0, 255).toByte()
+            }
+            assertEquals("$degrees degrees, $wide wide", code, QrCode.read(gray, 640, 480))
+        }
     }
 
     @Test fun aCodeCountsOnlyOnceScanned() {

@@ -2,7 +2,7 @@
 
 **Lock your phone. Find your island.**
 
-Skerry is an app blocker for Android 12 and later. Tap an NFC tag, and only the apps you chose stay open. Tap it again to unlock. It can also lock at set times, by surprise, or when your phone connects to your car.
+Skerry is an app blocker for Android 12 and later. Tap an NFC tag, or scan a QR code you printed, and only the apps you chose stay open. Tap it again to unlock. It can also lock at set times, by surprise, or when your phone connects to your car.
 
 It has no ads, no accounts and no internet permission. What it saves stays on your phone.
 
@@ -15,6 +15,7 @@ You need JDK 17 or later and Android SDK 36.
 
 - Build: `./gradlew assembleRelease`
 - Test: `./gradlew testReleaseUnitTest`
+- For Google Play: `./gradlew bundleRelease -Pstore=play`
 
 Without a `signing/` folder the build is unsigned. The key for the published app is not in this repository, so a version you build yourself can't be installed over the published one.
 

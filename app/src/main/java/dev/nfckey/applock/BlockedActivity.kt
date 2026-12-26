@@ -44,6 +44,8 @@ class BlockedActivity : NfcActivity() {
                     Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
                     Text(note ?: state.lockLine.wholeTimes(), color = Muted, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.stillWorks, color = Muted, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(32.dp))
                     Button(onClick = ::goHome) { Text("Go to home screen") }
                 }

@@ -13,14 +13,19 @@ import androidx.compose.ui.unit.dp
 private const val APP = BuildConfig.APP_NAME
 
 /** What Android calls it on most phones, and why this app has it. [names] are the manifest's own names for it. */
-class Permission(val title: String, val why: String, vararg val names: String)
+class Permission(val title: String, why: String, vararg val names: String, play: String = why) {
+    /** The version for Google Play leaves more to choose, so there it may say something else. */
+    val why = if (BuildConfig.PLAY) play else why
+}
 
 private const val P = "android.permission."
 
 // A test checks that everything in the manifest is explained here. The F-Droid page uses the same words.
 val NEEDED = listOf(
-    Permission("Accessibility", "Notices when you open a blocked app and covers it, closes floating videos and split screens, keeps Settings closed during a lock and shows the Island home screen. If you turn on \"Pause while unlocked\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them.", P + "BIND_ACCESSIBILITY_SERVICE"),
-    Permission("Device admin", "Stops $APP from being uninstalled during a lock. It has no other powers over your phone.", P + "BIND_DEVICE_ADMIN"),
+    Permission("Accessibility", "Notices when you open a blocked app and covers it, closes floating videos and split screens, keeps Settings closed during a lock and shows the Island home screen. If you turn on \"Pause while unlocked\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them.", P + "BIND_ACCESSIBILITY_SERVICE",
+        play = "Notices when you open a blocked app and covers it, closes floating videos and split screens, and shows the Island home screen. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock. If you turn on \"Pause while unlocked\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them."),
+    Permission("Device admin", "Stops $APP from being uninstalled during a lock. It has no other powers over your phone.", P + "BIND_DEVICE_ADMIN",
+        play = "If you turn on \"$PROTECTION\", this stops $APP from being uninstalled during a lock. It has no other powers over your phone."),
     Permission("NFC", "Reads the tag that locks and unlocks your phone. Tags are never changed.", P + "NFC"),
 )
 val OPTIONAL = listOf(
@@ -45,8 +50,9 @@ val AUTOMATIC = listOf(
 fun PermissionsScreen() = Page(
     "Permissions", "Everything $APP may do on your phone, and why. It can't use the internet, so nothing it sees can leave this phone.",
 ) {
-    Group("Needed for locking", NEEDED)
-    Group("Only if you use the feature", OPTIONAL)
+    val choice = NEEDED.filter { BuildConfig.PLAY && it.title == "Device admin" }
+    Group("Needed for locking", NEEDED - choice.toSet())
+    Group("Only if you use the feature", choice + OPTIONAL)
     Group("Given by Android without asking", AUTOMATIC)
     Text("$APP can also see which apps are installed, so you can choose which ones to allow.", color = Muted)
 }

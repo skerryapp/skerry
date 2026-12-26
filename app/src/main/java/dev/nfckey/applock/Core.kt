@@ -97,7 +97,7 @@ private const val SCHEDULED = "Scheduled lock"
 private const val OUTING = "Planned outing"
 private const val BY_HAND = "Locked by you"
 private const val DAY = 24 * 3_600_000L
-private const val NO_END = " with no end time"
+private const val NO_END = " until you end it"
 
 /** Names start with a capital, however they were typed, so that they stand out in a sentence. */
 fun capital(name: String) = name.replaceFirstChar { it.titlecaseChar() }
@@ -426,6 +426,9 @@ data class State(
 
     /** The same as a sentence of its own. It never says how to unlock, as that would invite it: Help does. */
     val lockLine get() = "Locked in ${lockedWith()}."
+
+    /** Next to [lockLine], for anyone who worries about being cut off. */
+    val stillWorks get() = if (alwaysOn.isEmpty()) "Calls and alarms still work." else "Calls, alarms and Always On apps still work."
 
     /** Whether no app is allowed right now, as in Hideaway. */
     val hideaway get() = main.any { mode(it.mode).everything }

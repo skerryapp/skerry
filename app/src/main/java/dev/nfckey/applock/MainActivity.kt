@@ -26,10 +26,10 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.concurrent.thread
 
-enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, QR, SCAN }
+enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, QR, SCAN, FIND_TAG }
 
 /** The pages that only tell you something, so they stay open while locked. */
-val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.EMERGENCY)
+val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY)
 
 class MainActivity : NfcActivity() {
     var screen by mutableStateOf(Screen.HOME)
@@ -166,6 +166,16 @@ class MainActivity : NfcActivity() {
         screen = Screen.PAIR
     }
 
+    /** Where [FindTag] was opened from. */
+    var tagFrom = Screen.HOME
+        private set
+
+    fun findTag() {
+        tagFrom = screen
+        message = null
+        screen = Screen.FIND_TAG
+    }
+
     override fun onTag(tag: ScannedTag) {
         if (screen == Screen.PAIR) return pair(tag)
         val result = toggle(tag) ?: return
@@ -180,7 +190,7 @@ class MainActivity : NfcActivity() {
         message = when (result) {
             Tap.LOCKED, Tap.UNLOCKED, Tap.PICK_MODE -> null
             Tap.UNKNOWN_KEY -> "That tag isn't one of yours."
-            Tap.NO_KEY -> "Add a tag first. Your phone never locks without one."
+            Tap.NO_KEY -> "Add a tag or a printed code first. Your phone never locks without one."
             Tap.NO_APPS -> Repo.state.value.let {
                 if (it.noMode) "Pick a mode first. It says which apps are allowed." else if (it.onlyDevices) "To lock by hand, add another mode first." else "Choose which apps to allow first."
             }
@@ -222,7 +232,7 @@ class MainActivity : NfcActivity() {
     fun makeCode() {
         message = null
         codeId = null
-        codeFrom = if (screen == Screen.HOME) Screen.HOME else Screen.KEYS
+        codeFrom = if (screen == Screen.HOME || Repo.guide) Screen.HOME else Screen.KEYS
         screen = Screen.QR
     }
 
@@ -461,7 +471,23 @@ class MainActivity : NfcActivity() {
             .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description))
     )
 
-    fun openAccessibility() = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    /** [ConsentPage] is open. */
+    var consent by mutableStateOf(false)
+        private set
+
+    /** Every way to app blocking goes through here, so nobody gets there without having agreed. */
+    fun openAccessibility() = if (Repo.agreed) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else consent = true
+    fun agree() {
+        Repo.agreed = true
+        consent = false
+        message = null
+        if (Repo.enabled()) refresh++ else openAccessibility()
+    }
+    fun disagree() {
+        consent = false
+        BlockerService.turnOff()
+        message = "App blocking is off, so nothing is blocked. You can turn it on whenever you like."
+    }
     fun openNotifications() = startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     fun openNfc() = startActivity(Intent(Settings.Panel.ACTION_NFC))
     fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

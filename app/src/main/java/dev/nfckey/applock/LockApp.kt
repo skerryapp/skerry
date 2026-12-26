@@ -54,6 +54,8 @@ object Repo {
         if (!prefs.contains("welcomed")) welcomed = prefs.contains("state")
         // Up to 0.18 the answer wasn't kept. Whoever is past the guided setup has given it.
         if (!prefs.contains("islandAsked")) islandAsked = welcomed && !guide
+        // Up to 0.24 nobody was asked. Whoever has blocking on in an older version keeps it.
+        if (!prefs.contains("agreed")) agreed = welcomed && prefs.getInt("news", 0) < ASKS_SINCE && enabled()
         if (!prefs.contains("news")) prefs.edit { putInt("news", if (welcomed) 0 else BuildConfig.VERSION_CODE) }
         newsRead = prefs.getInt("news", 0) >= BuildConfig.VERSION_CODE
         flow.value = prefs.getString("state", null)?.let { saved ->
@@ -85,6 +87,12 @@ object Repo {
         return app.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .map { it.activityInfo.applicationInfo }.filter { kinds.kind(it) }.map { it.packageName }.toSet() - neverBlock()
     }
+
+    /** Whether you said yes to [ConsentPage]. Until then app blocking counts as off, also if it was switched on in Android's settings. */
+    var agreed: Boolean
+        get() = prefs.getBoolean("agreed", false)
+        set(value) = prefs.edit { putBoolean("agreed", value) }
+    private const val ASKS_SINCE = 28
 
     /** Whether the welcome screen has been read. */
     var welcomed: Boolean
@@ -258,10 +266,35 @@ object Repo {
 
     fun month(): String = YearMonth.from(Instant.ofEpochMilli(SteadyClock.now()).atZone(zone())).toString()
 
-    fun blockerOn() = enabledIn("enabled_accessibility_services", BlockerService::class.java)
+    fun blockerOn() = agreed && enabled()
+    fun enabled() = enabledIn("enabled_accessibility_services", BlockerService::class.java)
     fun quietOn() = enabledIn("enabled_notification_listeners", QuietService::class.java)
 
-    fun adminOn() = app.getSystemService(DevicePolicyManager::class.java).isAdminActive(ComponentName(app, LockAdmin::class.java))
+    private val admin get() = ComponentName(app, LockAdmin::class.java)
+    fun adminOn() = app.getSystemService(DevicePolicyManager::class.java).isAdminActive(admin)
+
+    /**
+     * Whether Settings stays closed during a lock. Google Play wants people to choose anything that keeps an app from
+     * being switched off or uninstalled. There both come together, as [PROTECTION], and Android's own answer is the switch.
+     */
+    fun firm() = !BuildConfig.PLAY || adminOn()
+
+    /** Turns [PROTECTION] off, but never during a lock. */
+    fun unprotect(): Boolean {
+        tick()
+        if (flow.value.locked) return false
+        protectionAsked = true
+        app.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(admin)
+        return true
+    }
+
+    /** Whether a no to [PROTECTION] has been given, so it isn't asked again. */
+    var protectionAsked: Boolean
+        get() = prefs.getBoolean("protectionAsked", false)
+        set(value) = prefs.edit { putBoolean("protectionAsked", value) }
+
+    /** Nothing left to ask about uninstalling. */
+    fun protectionSettled() = adminOn() || BuildConfig.PLAY && protectionAsked
 
     /**
      * When a tag holds content, Android offers it first to apps that ask for that kind of content.
@@ -316,7 +349,7 @@ object Repo {
     fun neverBlock(): Set<String> {
         return buildSet {
             add(app.packageName)
-            add("com.android.settings")
+            if (firm()) add("com.android.settings") else addAll(Cover.SETTINGS)
             add("com.android.systemui")
             add(AndroidAuto.PACKAGE)
             app.getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let(::add)

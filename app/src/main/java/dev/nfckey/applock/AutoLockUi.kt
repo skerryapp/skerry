@@ -42,7 +42,7 @@ fun Page(title: String, intro: String?, content: @Composable ColumnScope.() -> U
 @Composable
 fun NeedsKey(a: MainActivity, state: State, mode: Boolean = true) {
     if (mode && state.noMode) Card("Pick a mode first", "It says which apps are allowed.", "Pick a mode", { a.screen = Screen.SUGGEST })
-    else if (state.keys.isEmpty()) Card("Nothing locks until you add a tag", "What you choose here is kept, and starts once you add one.", "Add your first tag", a::startPairing)
+    else if (state.keys.isEmpty()) Card("Nothing locks until you add a tag or a printed code", "What you choose here is kept, and starts once you add one.", "Print a QR code", a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing)
 }
 
 const val AUTO_OFF = "Automatic locks are off. Turn them back on from the Lock tab."

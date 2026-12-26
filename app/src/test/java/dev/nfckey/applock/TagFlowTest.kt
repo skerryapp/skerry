@@ -52,6 +52,7 @@ class TagFlowTest {
         testsRun++
         pass(testsRun * 60_000L)
         Repo.update { State(modes = listOf(Mode(FIRST_MODE, "Everyday", allowed = setOf("before", "com.example.maps", "during", "onbreak") + (1..FEW).map { "app$it" }, mostOpen = true))) }
+        Repo.agreed = true
         Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services",
             ComponentName(app, BlockerService::class.java).flattenToString())
     }
@@ -101,6 +102,7 @@ class TagFlowTest {
         }
         assertNull(opens("com.example.social"))
         Repo.update { it.copy(keys = listOf(Key("k", "K", ""))) }
+        shadowOf(app.getSystemService(android.app.admin.DevicePolicyManager::class.java)).setActiveAdmin(ComponentName(app, LockAdmin::class.java))
         assertEquals(Tap.LOCKED, Repo.lockNow())
         assertNull(opens("com.example.maps"))
         assertEquals(BlockedActivity::class.java.name, opens("com.example.social")?.component?.className)

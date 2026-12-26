@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 // The colors themselves are in res/values/colors.xml, and values-night for dark.
 val Ink @Composable get() = colorResource(R.color.ink)
 val Panel @Composable get() = colorResource(R.color.panel)
-private val Raised @Composable get() = colorResource(R.color.raised)
+val Raised @Composable get() = colorResource(R.color.raised)
 val Accent @Composable get() = colorResource(R.color.accent)
 private val Paper @Composable get() = colorResource(R.color.paper)
 val Muted @Composable get() = colorResource(R.color.muted)
@@ -89,18 +89,20 @@ fun Dial(locked: Boolean, modifier: Modifier = Modifier, size: Dp = 126.dp) {
 fun LockUi(a: MainActivity) {
     val state by Repo.state.collectAsState()
     if (a.welcome) return Welcome { Repo.welcomed = true; Repo.guide(true); a.welcome = false }
+    if (a.consent) { BackHandler(onBack = a::disagree); return ConsentPage(a) }
     val setup = state.modes.any { it.id == a.editingMode && it.draft } && !state.noMode
     BackHandler(a.screen != Screen.HOME) {
         a.message = null
         a.screen = when (a.screen) {
-            Screen.PAIR -> Screen.KEYS
+            Screen.PAIR -> if (Repo.guide) Screen.HOME else Screen.KEYS
+            Screen.FIND_TAG -> a.tagFrom
             // Before anything was chosen, going back is enough to call it off.
             Screen.EDIT_SCHEDULE -> return@BackHandler if (a.settingUp) { val own = state.mode(a.editingMode).own; a.dropMode(); a.screen = if (own) Screen.NAME else Screen.SUGGEST } else a.leaveTimes()
             Screen.APPS -> if (setup) return@BackHandler Unit.also { a.askSave = true } else Screen.MODES
             Screen.DRIVING_CARS -> if (Repo.carAsked) Screen.DRIVING else Screen.HOME.also { Repo.carAsked = true }
             Screen.NAME -> Screen.SUGGEST
             Screen.SUGGEST -> if (!state.noMode) Screen.MODES else Screen.HOME
-            Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.EMERGENCY -> Screen.HELP
+            Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY -> Screen.HELP
             Screen.MOVE, Screen.APP_LIST -> Screen.MORE
             Screen.KEYS -> if (!state.noMode) Screen.MORE else Screen.HOME // During setup the next step is on the Lock tab.
             Screen.BACKUP, Screen.LABS -> Screen.MORE
@@ -144,10 +146,12 @@ fun LockUi(a: MainActivity) {
                 Screen.APPS -> Apps(a, state.mode(a.editingMode), state)
                 Screen.KEYS -> Keys(a, state)
                 Screen.PAIR -> Pair(a, state)
+                Screen.FIND_TAG -> FindTag(a)
                 Screen.EDIT_SCHEDULE -> a.editing?.let { EditSchedule(a, it, state) }
                 Screen.LISTENING -> Apps(a, state.listening, state)
                 Screen.BACKUP -> BackupScreen(a)
                 Screen.LICENSES -> LicensesScreen(a)
+                Screen.PRIVACY -> PrivacyPage()
                 Screen.CONTACT -> ContactPage(a, state)
                 Screen.ABOUT -> AboutPage()
                 Screen.EMERGENCY -> EmergencyPage(a, state)
@@ -187,7 +191,7 @@ fun BackArrow(onBack: () -> Unit, modifier: Modifier = Modifier) = IconButton(on
 @Composable
 private fun Home(a: MainActivity, state: State) {
     val blockerOn = remember(a.refresh) { Repo.blockerOn() }
-    val adminOn = remember(a.refresh) { Repo.adminOn() }
+    var settled by remember(a.refresh) { mutableStateOf(Repo.protectionSettled()) }
     val advanced = remember(a.refresh) { advancedProtection(a) }
     val (byHand, handUntil) = state.byHand(SteadyClock.now(), Repo.zone())
     val setUp = blockerOn && state.keys.isNotEmpty()
@@ -212,7 +216,7 @@ private fun Home(a: MainActivity, state: State) {
             state.pause != null -> relockLabel(state.through(state.paused(SteadyClock.now(), Repo.zone())), state.pause.until) + " " + state.waysTo("lock now")
             off != null -> state.waysTo("start it now")
             ready -> state.waysTo("lock${if (handUntil != null || byHand.size == 1) " in\n${byHand.joinToString(" and ") { it.spoken }}" else ""}${handUntil?.let { " until ${clock(it)}" }.orEmpty()}")
-            state.keys.isEmpty() -> "Nothing locks until you add a tag."
+            state.keys.isEmpty() -> "Nothing locks until you add a tag or a printed code."
             state.noMode -> "Almost ready."
             blockerOn && state.onlyDevices -> "Locks by itself while your device is connected."
             blockerOn -> "${state.current.spoken} has no apps chosen yet."
@@ -226,8 +230,10 @@ private fun Home(a: MainActivity, state: State) {
                 scans?.let { about.indexOf(it).let { at -> addStyle(SpanStyle(Accent, textDecoration = TextDecoration.Underline), at, at + SCAN_WAY.length) } }
             }, if (scans == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Scan your QR code", onClick = a::scan).heightIn(min = 48.dp), color = Muted, textAlign = TextAlign.Center,
         )
-        if (state.locked) Text(state.lockLine.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
-        else if (blockerOn) {
+        if (state.locked) {
+            Text(state.lockLine.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
+            Text(state.stillWorks, color = Muted, textAlign = TextAlign.Center)
+        } else if (blockerOn) {
             val now by produceState(SteadyClock.now(), a.refresh) { while (true) { value = SteadyClock.now(); delay(10_000) } }
             pauses?.let { Text(it.wholeTimes(), color = Muted, textAlign = TextAlign.Center) }
             nextLabel(state, now, Repo.zone())?.let { Text(it.wholeTimes(), color = Accent, textAlign = TextAlign.Center) }
@@ -257,7 +263,7 @@ private fun Home(a: MainActivity, state: State) {
             Card(
                 if (state.locked) "Blocking has stopped working" else "Turn on app blocking",
                 BLOCKING,
-                "Open settings", a::openAccessibility, "App info", a::openAppInfo,
+                "Open settings", a::openAccessibility, "App info".takeIf { !BuildConfig.PLAY }, a::openAppInfo,
             )
         }
 
@@ -273,7 +279,8 @@ private fun Home(a: MainActivity, state: State) {
         }
 
         if (blockerOn && state.keys.isEmpty()) Card(
-            "Add your first tag", WHAT_TAG, "Add your first tag", a::startPairing, "Print a QR code", a::makeCode,
+            OFF_SWITCH, if (a.hasNfc) "It locks your phone, and it's the way to unlock it again: a code you print for free, or a small tag that costs very little." else NO_NFC,
+            "Print a QR code", a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing,
         )
         if (blockerOn && state.keys.isNotEmpty() && state.noMode) Card(
             "Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed.", "Pick a mode", { a.screen = Screen.SUGGEST },
@@ -285,15 +292,15 @@ private fun Home(a: MainActivity, state: State) {
             "Want to lock by hand too?", "${listed(state.modes.filter { it.filled }.map { it.spoken })} only ${if (state.modes.count { it.filled } == 1) "locks" else "lock"} with a device. Add another mode to lock with your tag at any time.", "Add a mode", { a.screen = Screen.SUGGEST },
         )
 
-        if ((ready || state.onlyDevices && setUp) && !state.locked && adminOn && !Repo.carAsked && state.drivingOn(SteadyClock.now()) && state.drivingCars.isEmpty()) Card(
+        if ((ready || state.onlyDevices && setUp) && !state.locked && settled && !Repo.carAsked && state.drivingOn(SteadyClock.now()) && state.drivingCars.isEmpty()) Card(
             "Which of these is your car?", "Your phone locks by itself in the car, and opens only maps and audio. With Android Auto you can skip this.",
             "Pick your car", { a.screen = Screen.DRIVING_CARS }, "Skip", { Repo.carAsked = true; a.refresh() },
         )
 
-        if ((ready || state.onlyDevices && setUp) && !adminOn && !state.locked) Card(
-            "Keep ${BuildConfig.APP_NAME} from being uninstalled", UNINSTALL,
-            "Turn on", a::openAdmin,
-        )
+        if ((ready || state.onlyDevices && setUp) && !settled && !state.locked) {
+            if (BuildConfig.PLAY) Card(PROTECTION, PROTECT, "Turn on", a::openAdmin, "No thanks", { Repo.protectionAsked = true; settled = true })
+            else Card("Keep ${BuildConfig.APP_NAME} from being uninstalled", UNINSTALL, "Turn on", a::openAdmin)
+        }
 
         // No way around the lock, so it can be changed at any time.
         if (state.locked) AppearanceRow()
@@ -376,6 +383,11 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
     SwitchRow(
         ISLAND, "Turn your home screen into a peaceful island. While you're locked, it shows only the time and the apps you allow.", state.islandHome,
     ) { on -> Repo.islandAsked = true; Repo.edit { it.copy(islandHome = on) } }
+    if (BuildConfig.PLAY) {
+        var on by remember(a.refresh) { mutableStateOf(Repo.adminOn()) }
+        // Turning it on is up to Android, which asks first.
+        SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
+    }
     var askQuiet by remember { mutableStateOf(false) }
     Row2("Hide notifications", if (remember(a.refresh) { Repo.quietOn() }) "On" else "Off", "From blocked apps, while you're locked.") { if (Repo.quietOn()) a.openNotifications() else askQuiet = true }
     if (askQuiet) AlertDialog(
@@ -583,7 +595,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp),
 ) {
     Text("Tags", style = MaterialTheme.typography.headlineSmall)
-    Text("Any of these locks and unlocks this phone. Tags are only read, never changed. No tag? Print a QR code and scan that instead.", color = Muted)
+    Text(if (state.keys.isEmpty()) "Your off switch: a tag or a printed code locks and unlocks this phone. Nothing locks until you add one." else "Any of these locks and unlocks this phone. Tags are only read, never changed.", color = Muted)
     a.message?.let { Text(it, color = Accent) }
     state.keys.forEach { key ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp)) {
@@ -599,7 +611,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
     }
     UnfinishedCode(a)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = a::startPairing) { Text(if (state.keys.isEmpty()) "Add your first tag" else "Add another tag") }
+        if (a.hasNfc) Button(onClick = a::startPairing) { Text(if (state.keys.isEmpty()) "Add your first tag" else "Add another tag") }
         OutlinedButton(onClick = a::makeCode) { Text("Print a QR code") }
     }
 }
@@ -612,7 +624,9 @@ private fun Pair(a: MainActivity, state: State) {
         Spacer(Modifier.height(32.dp))
         Text(if (a.firstScan == null) "Hold your phone against the tag" else "Got it. Lift off, then tap once more", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(a.message ?: "The sensor is on the back of the phone, usually in the upper half.", color = Muted, textAlign = TextAlign.Center)
+        if (a.hasNfc) Text(a.message ?: "The sensor is on the back of the phone, usually in the upper half.", color = Muted, textAlign = TextAlign.Center)
+        else Card("Print a QR code instead", NO_NFC, "Print a QR code", a::makeCode)
+        if (a.hasNfc && a.firstScan == null) TextButton(a::findTag, Modifier.padding(top = 16.dp)) { Text(NO_TAG) }
         if (!a.nfcOn) {
             Spacer(Modifier.height(24.dp))
             Card("NFC is off", "Your phone can't sense your tag until it's on.", "Turn on NFC", a::openNfc)
@@ -722,24 +736,28 @@ fun Window(title: String, text: String?, onClose: () -> Unit, buttons: @Composab
 @Composable
 private fun SpareTag(a: MainActivity) = AlertDialog(
     onDismissRequest = {}, // The tag is still close by, so don't lose this to a stray touch.
-    title = { Text("Add a spare tag?") },
-    text = { Text("Any tag you add unlocks your phone. If you lose the only one, you have just your $EMERGENCY_PER_MONTH emergency unlocks a month. Keep the spare somewhere safe.") },
-    confirmButton = { TextButton(onClick = { a.askSpare = false; a.startPairing() }) { Text("Add a spare") } },
+    title = { Text(if (a.hasNfc) "Add a spare tag?" else "Make a spare code?") },
+    text = { Text("${if (a.hasNfc) "Any tag you add" else "Any code you add"} unlocks your phone. If you ever lose the only one, you still have $EMERGENCY_PER_MONTH emergency unlocks a month, but a spare is easier. Keep it somewhere safe.") },
+    confirmButton = { TextButton(onClick = { a.askSpare = false; if (a.hasNfc) a.startPairing() else a.makeCode() }) { Text(if (a.hasNfc) "Add a spare" else "Make a spare") } },
     dismissButton = { TextButton(onClick = { a.askSpare = false }) { Text("Not now") } },
 )
 
-/** Shown once, the first time the app is opened. The same words stay in Help. */
+/** Shown once, the first time the app is opened. Starts with the worry most people have: losing the apps they need. */
 @Composable
 private fun Welcome(onDone: () -> Unit) = Column(
     Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally,
 ) {
-    Dial(true)
-    Spacer(Modifier.height(32.dp))
+    Dial(true, size = 84.dp)
+    Spacer(Modifier.height(16.dp))
     Text("Welcome to ${BuildConfig.APP_NAME}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     Spacer(Modifier.height(8.dp))
-    Text(TAGLINE, color = Accent, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(24.dp))
-    Text(SKERRY, color = Muted, textAlign = TextAlign.Center)
+    Text(NAME_IS, color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+    listOf(KEEP to KEEP_WHY, AWAY to AWAY_WHY).forEach { (title, why) ->
+        Spacer(Modifier.height(24.dp))
+        Text(title, Modifier.semantics { heading() }, color = Accent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(why, color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+    }
     Spacer(Modifier.height(32.dp))
     Button(onClick = onDone) { Text("Get started") }
 }

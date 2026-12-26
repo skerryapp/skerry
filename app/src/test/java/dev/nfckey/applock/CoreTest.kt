@@ -687,14 +687,14 @@ class CoreTest {
         val s = State(modes = listOf(Mode("w", "Work"), Mode("x", "Hideaway")))
         fun line(vararg r: Pair<String, Long?>) = s.copy(reasons = r.mapIndexed { i, (m, end) -> Reason("r$i", "", end, m) }).lockLine
         assertEquals("Locked in Work mode until 5:00 PM.", line("w" to at(17)))
-        assertEquals("Locked in Work mode with no end time.", line("w" to null))
+        assertEquals("Locked in Work mode until you end it.", line("w" to null))
         assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode until 5:00 PM.", line("w" to at(17), "x" to at(13, 45)))
-        assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode with no end time.", line("w" to null, "x" to at(13, 45)))
-        assertEquals("a mode that locks twice ends once", "Locked in Work mode with no end time.", line("w" to at(17), "w" to null))
+        assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode until you end it.", line("w" to null, "x" to at(13, 45)))
+        assertEquals("a mode that locks twice ends once", "Locked in Work mode until you end it.", line("w" to at(17), "w" to null))
         assertEquals("Locked in Work mode and Hideaway mode until 5:00 PM.", line("w" to at(17), "x" to at(17)))
-        assertEquals("Locked in Hideaway mode until 1:45 PM, then Driving mode with no end time.", line(DRIVING to null, "x" to at(13, 45)))
+        assertEquals("Locked in Hideaway mode until 1:45 PM, then Driving mode until you end it.", line(DRIVING to null, "x" to at(13, 45)))
         val hand = s.copy(reasons = listOf(Reason("schedule:a:1", "", at(17), "w"))).lock(at(12), "x")
-        assertEquals("Locked in Work mode until 5:00 PM, then Hideaway mode with no end time.", hand.lockLine)
+        assertEquals("Locked in Work mode until 5:00 PM, then Hideaway mode until you end it.", hand.lockLine)
         assertEquals("Locked in Work mode until 5:00 PM.", hand.copy(reasons = hand.reasons.drop(1)).lockLine)
         assertEquals(emptyList<String>(), base.lock(1).lockCauses); assertEquals("Sleep mode", modeName("Sleep Mode"))
         assertEquals(listOf("less than a minute", "1 minute", "12 minutes", "1 hour", "2 hours 1 minute"), listOf(0L, 1, 12, 60, 121).map(::longLabel)); use24Hour = true
@@ -1078,7 +1078,7 @@ class CoreTest {
         // A lock by hand on hold comes back after the drive.
         val hand = s.copy(schedules = emptyList()).lock(t, "w"); val drive = hand.tap("k", true, t).first.link(t + min, "C")
         assertEquals("Locked in Driving mode.", drive.lockLine)
-        assertEquals("Locked in Work mode with no end time.", drive.link(t + 2 * min).lockLine)
+        assertEquals("Locked in Work mode until you end it.", drive.link(t + 2 * min).lockLine)
     }
 
     @Test fun drivingLocksWithCarOrAndroidAuto() {
@@ -1123,7 +1123,7 @@ class CoreTest {
         val new = load(stranded)
         assertEquals("Hideaway", new.current.name); assertTrue(new.current.everything); assertTrue("still locked", new.hideaway)
         assertEquals(listOf(lock), new.reasons); assertEquals(5L, new.lockedAt); assertEquals(listOf(mwf.copy(mode = "x")), new.schedules)
-        assertEquals("Locked in Hideaway mode with no end time.", new.lockLine); assertEquals("only once", new, State.fromJson(new.toJson()))
+        assertEquals("Locked in Hideaway mode until you end it.", new.lockLine); assertEquals("only once", new, State.fromJson(new.toJson()))
         assertFalse("not offered again", Suggestion.HIDEAWAY in new.suggestions())
         assertEquals("the ticks stay", setOf("a"), load(stranded.copy(allowed = setOf("a"))).current.allowed)
         assertEquals("yours stays", "Beach", load(stranded.copy(name = "Beach")).current.name); assertTrue(load(stranded.copy(name = "Beach")).current.everything)

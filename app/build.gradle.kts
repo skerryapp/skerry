@@ -16,6 +16,10 @@ val signing = Properties().apply {
 // The only place the name lives. Changing it does not affect updates; changing applicationId would.
 val appName = "Skerry"
 
+// The version for Google Play is built with -Pstore=play. Its invites open a page that names no other store, and it
+// leaves out a step that only apps from elsewhere need. Everything else is the same.
+val play = providers.gradleProperty("store").orNull == "play"
+
 android {
     namespace = "dev.nfckey.applock"
     compileSdk = 36
@@ -23,10 +27,11 @@ android {
         applicationId = "io.github.skerryapp.skerry"
         minSdk = 31
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.24"
+        versionCode = 28
+        versionName = "0.25"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"$appName\"")
+        buildConfigField("boolean", "PLAY", "$play")
     }
     signingConfigs {
         if (signing.containsKey("storePassword")) create("release") {

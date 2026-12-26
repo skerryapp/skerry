@@ -21,8 +21,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.View
+import android.view.Gravity
 import android.view.WindowManager
+import android.widget.TextView
 
 /** Notices when the main blocker isn't running, says so, and has [BackupService] take over. */
 object Backup {
@@ -74,25 +75,30 @@ object Backup {
             .setOnlyAlertOnce(true).setAutoCancel(!backup).build()
     }
 
-    /** From Android 15 an app in the background may only start this while it has something on the screen, so show one clear pixel first. */
+    /** From Android 15 an app in the background may only start this while it has something on the screen, so say for a moment what is going on. */
     private fun start(context: Context) {
         val service = Intent(context, BackupService::class.java)
         if (runCatching { context.startForegroundService(service) }.isSuccess) return
         val windows = context.getSystemService(WindowManager::class.java)
-        val dot = object : View(context) {
+        val note = object : TextView(context) {
             override fun onWindowVisibilityChanged(visibility: Int) {
                 super.onWindowVisibilityChanged(visibility)
                 if (visibility == VISIBLE) postDelayed({
                     runCatching { context.startForegroundService(service) }
-                    postDelayed({ runCatching { windows.removeView(this) } }, 1_000)
+                    postDelayed({ runCatching { windows.removeView(this) } }, 3_000)
                 }, 300)
             }
         }
+        val space = (16 * context.resources.displayMetrics.density).toInt()
+        note.text = "${BuildConfig.APP_NAME}: the backup blocker takes over"
+        note.setTextColor(context.getColor(R.color.paper))
+        note.setBackgroundColor(context.getColor(R.color.ink))
+        note.setPadding(space, space, space, space)
         runCatching {
-            windows.addView(dot, WindowManager.LayoutParams(
-                1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windows.addView(note, WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT,
-            ))
+            ).apply { gravity = Gravity.TOP })
         }
     }
 }

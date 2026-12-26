@@ -68,7 +68,7 @@ fun QrPage(a: MainActivity, state: State) = Page(
     } ?: run {
         Button({ a.message = null; naming = true }) { Text(if (mine == 0) "Make a code" else "Make another code") }
     }
-    Card("A real tag is stronger", "A photo of the code unlocks your phone just as well. So don't keep a picture of it on your phone, or you'll carry the way out in your pocket.")
+    Card("Don't keep a photo of it", "A photo of the code unlocks your phone just as well. So don't keep a picture of it on your phone, or you'll carry the way out in your pocket.")
     if (naming) Window("Name your code", "Where will you keep it? You can change the name later.", { naming = false }) {
         var name by remember { mutableStateOf("") }
         OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)

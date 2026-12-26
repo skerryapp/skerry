@@ -55,6 +55,7 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun look() {
+        if (!Repo.agreed) return
         front?.let { Cover.check(this, it) }
         clearOthers()
     }
@@ -93,7 +94,7 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !Repo.agreed) return
         // Android Auto shows apps on the car's screen as a second display. That one is never covered.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && event.displayId > Display.DEFAULT_DISPLAY) return
         val source = ComponentName(event.packageName?.toString() ?: return, event.className?.toString() ?: return)
@@ -111,6 +112,9 @@ class BlockerService : AccessibilityService() {
         @Volatile var running = false
             private set
         private var connected: BlockerService? = null
+
+        /** For someone who switched it on in Android's settings and then says no. */
+        fun turnOff() { connected?.disableSelf() }
 
         /** A lock can start while a blocked app is open, such as from the Quick Settings button. */
         fun recheck() { connected?.run { handler.post { look() } } }

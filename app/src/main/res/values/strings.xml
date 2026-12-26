@@ -1,5 +1,5 @@
 <resources>
     <!-- app_name comes from appName in app/build.gradle.kts -->
-    <string name="service_description">Notices when you open an app you haven\'t allowed, and covers it while your phone is locked. If you turn on \"Pause while unlocked\" in Labs, it also shows a quiet screen before the apps you chose for that. It only checks which apps are on the screen, including small floating windows. It does not look at what is in them, and has no internet access.</string>
-    <string name="admin_description">Stops this app from being uninstalled or force-stopped. It has no other powers over your phone. You can turn it off whenever your phone is unlocked in the app.</string>
+    <string name="service_description">Notices when you open an app you haven\'t allowed, and covers it while your phone is locked. If you turn on \"Pause while unlocked\" in Labs, it also shows a quiet screen before the apps you chose for that. It can also keep Settings closed during a lock. It only checks which apps are on the screen, including small floating windows. It does not look at what is in them, and has no internet access.</string>
+    <string name="admin_description">Stops this app from being uninstalled or force-stopped. While it\'s on, your phone\'s Settings stay closed during a lock. It has no other powers over your phone. You can turn it off whenever your phone is unlocked in the app.</string>
 </resources>

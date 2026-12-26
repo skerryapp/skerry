@@ -23,7 +23,8 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <uses-feature android:name="android.hardware.nfc" android:required="true" />
+    <!-- Without it, a printed QR code does the same as a tag. -->
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <queries>
         <intent>
@@ -84,6 +85,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="skerryapp.github.io" android:pathPrefix="/fdroid/together" />
+                <data android:pathPrefix="/skerry/together" />
             </intent-filter>
             <!-- Blank tags, or any tag no other app claims. -->
             <intent-filter>
