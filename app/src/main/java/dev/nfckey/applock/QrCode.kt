@@ -61,10 +61,11 @@ object QrCode {
         canvas.drawRect(left, top, left + size, top + size * TALL, Paint().apply { color = Color.WHITE })
         for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) canvas.drawRect(left + (x + 4) * dot, top + (y + 4) * dot, left + (x + 5) * dot, top + (y + 5) * dot, black)
         val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textAlign = Paint.Align.CENTER; textSize = size / 16 }
-        canvas.drawText("${BuildConfig.APP_NAME}: scan to lock or unlock", left + size / 2, top + size * 1.04f, words)
+        // The phone's own camera app would only show some letters, so say where to scan it.
+        listOf("To lock or unlock, open ${BuildConfig.APP_NAME}", "and tap \"$SCAN\".").forEachIndexed { i, line -> canvas.drawText(line, left + size / 2, top + size * (1.03f + i * 0.08f), words) }
     }
 
-    const val TALL = 1.12f
+    const val TALL = 1.16f
 
     fun picture(text: String, width: Int): Bitmap = Bitmap.createBitmap(width, (width * TALL).toInt(), Bitmap.Config.ARGB_8888).also { draw(Canvas(it), text, 0f, 0f, width.toFloat()) }
 

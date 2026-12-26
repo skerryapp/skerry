@@ -22,7 +22,10 @@ private const val APP = BuildConfig.APP_NAME
 private const val RESTRICTED = " If your phone says \"Restricted setting\", come back and open the app info: tap the three dots, choose \"Allow restricted settings\", then try again."
 val BLOCKING = "This lets $APP notice when you open a blocked app, and cover it. Find $APP in the list, maybe under \"Installed apps\", and switch it on." + if (BuildConfig.PLAY) "" else RESTRICTED
 const val FIRM = "Once you're locked, you're locked"
-const val EARLY = "There are only two ways to unlock early: your tag or printed code, or one of your $EMERGENCY_PER_MONTH emergency unlocks each month."
+/** Losing the tag is what people fear most, so every page, the website and F-Droid say this the same way. */
+const val WAY_OUT = "You have $EMERGENCY_PER_MONTH emergency unlocks each month. After that, you can still get out with a $WAIT_HOURS-hour wait. You're never locked out for good."
+const val LOST = "Lost your tag or code? $WAY_OUT"
+const val AGAIN = "Your phone unlocks for $DEFAULT_UNLOCK minutes, then locks again by itself. You can also choose 30 minutes, or end the lock."
 const val COMPARE = "The Activity tab compares your screen time with your locked time. That way you can see if you're reaching your goals, or if your $APP settings need adjusting."
 const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too. While you're unlocked, you can switch this off or uninstall $APP at any time."
 
@@ -51,7 +54,7 @@ const val TAG_SEARCH = "• \"NTAG213 sticker\" for a wall, a desk or a drawer\n
 private val HOW = listOf(
     Triple(R.drawable.teach_place, "Put it out of reach", "Stick a printed QR code or an NFC tag somewhere you have to walk to, like the fridge or the front door."),
     Triple(R.drawable.teach_lock, "Tap or scan to lock", "Now only the apps you chose still open."),
-    Triple(R.drawable.teach_unlock, "Walk back to unlock", "Tap or scan again. The walk gives you a moment to think about whether you need your phone."),
+    Triple(R.drawable.teach_unlock, "Walk back to unlock", "Tap or scan again. $AGAIN"),
 )
 
 /** A screen of the guided setup, in this order. One that is [done] already is passed over. */
@@ -65,7 +68,7 @@ private enum class Step(
     APPS("Choose which apps to allow", "Tick the apps that still open during a lock. Your mode has none yet.", "Choose apps", { _, s -> s.noMode || s.modes.any { it.filled } }, { editMode(Repo.state.value.current.id) }),
     BLOCKER("Turn on app blocking", BLOCKING, "Open settings", { _, _ -> Repo.blockerOn() }, MainActivity::openAccessibility, ("App info" to MainActivity::openAppInfo).takeIf { !BuildConfig.PLAY }),
     ADMIN(
-        if (BuildConfig.PLAY) PROTECTION else FIRM, if (BuildConfig.PLAY) PROTECT else "$UNINSTALL\n\n$EARLY", "Turn on",
+        if (BuildConfig.PLAY) PROTECTION else FIRM, if (BuildConfig.PLAY) PROTECT else "$UNINSTALL\n\n$LOST", "Turn on",
         { _, _ -> Repo.protectionSettled() }, MainActivity::openAdmin, onSkip = { Repo.protectionAsked = true },
     ),
     // It's on already, so this one is about having answered it.
@@ -107,8 +110,8 @@ fun Guide(a: MainActivity, state: State) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp), Arrangement.spacedBy(8.dp)) {
-                    Text(FIRM, fontWeight = FontWeight.SemiBold)
-                    Text("$EARLY So you're never locked out for good.", color = Muted)
+                    Text("Lost your tag or code?", fontWeight = FontWeight.SemiBold)
+                    Text(WAY_OUT, color = Muted)
                 }
                 // With nothing left to do, there is no next page.
                 Button(onClick = { Repo.guideRead = true; if (step == null) leave() else how = false }) { Text(if (step == null) "Done" else "Next") }
@@ -117,7 +120,7 @@ fun Guide(a: MainActivity, state: State) {
                 val ready = Repo.blockerOn() && state.keys.isNotEmpty() && state.modes.any { it.filled }
                 Title(if (ready) "You're all set" else "That's it for now")
                 Text(if (ready && state.onlyDevices) "Your phone locks while your device is connected. To lock by hand too, add another mode." else if (ready) "${state.waysTo("lock your phone")} The icon is on the next screen." else "The next screen shows what's still missing before your phone can lock.", color = Muted)
-                if (ready && !state.onlyDevices) Text("Is this your first lock? Try a short one while your ${if (state.keys.all { it.printed }) "printed code" else "tag"} is still close by.", color = Muted)
+                if (ready && !state.onlyDevices) Text(firstLock(state.keys), color = Muted)
                 Text("You can go through these steps again from More Settings.", color = Muted)
                 Button(onClick = ::leave) { Text("Done") }
             }
@@ -148,6 +151,13 @@ fun Guide(a: MainActivity, state: State) {
             }
         }
     }
+}
+
+/** Locking with the icon works anywhere, so the first lock could otherwise start far from the way out of it. */
+fun firstLock(keys: List<Key>): String {
+    val key = if (keys.all { it.printed }) "printed code" else if (keys.none { it.printed }) "tag" else "tag or printed code"
+    return "The icon locks your phone wherever you are, but to unlock it you need your $key. Keep it close by for your first try." +
+        if (keys.any { it.printed }) " To scan your code: ${SCAN_HOW.replaceFirstChar(Char::lowercase)}" else ""
 }
 
 const val NO_NFC = "This phone has no NFC, so it can't read tags. A printed QR code works just as well."

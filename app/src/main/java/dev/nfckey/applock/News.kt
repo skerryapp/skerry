@@ -1,11 +1,17 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 28
+const val NEWS_FOR = 29
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "Clearer words, and nothing works differently: the setup and Help now say the same about a lost tag or code. $WAY_OUT",
+        "They also say sooner that your phone locks again by itself after you unlock it, unless you end the lock.",
+        "Your Always On apps open in Hideaway too, as they always did. Now it says so.",
+        "A QR code you print now says how to use it: $SCAN_HOW Codes you printed before still work.",
+    ),
+    28 to listOf(
         "Before app blocking is switched on, ${BuildConfig.APP_NAME} now says exactly what it sees and does, and asks if you agree. If yours is already on, nothing changes.",
         "The setup now starts with the apps that must always work, and explains tags and printed codes with pictures. To see it, or show it to someone: \"Setup, step by step\", in More Settings.",
         "The lock screens say that calls, alarms and your Always On apps still work, and a lock by hand says it lasts \"until you end it\".",

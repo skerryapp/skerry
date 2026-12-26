@@ -71,7 +71,7 @@ data class Mode(
 
     fun summary() = when {
         draft -> "Not finished yet, so it never locks"
-        allowed.isEmpty() -> "No apps are allowed"
+        allowed.isEmpty() -> "Only your Always On apps open"
         else -> count
     }
     val count get() = if (allowed.size == 1) "1 app is allowed" else "${allowed.size} apps are allowed"

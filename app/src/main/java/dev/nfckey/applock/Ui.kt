@@ -228,7 +228,7 @@ private fun Home(a: MainActivity, state: State) {
             buildAnnotatedString {
                 append(about)
                 scans?.let { about.indexOf(it).let { at -> addStyle(SpanStyle(Accent, textDecoration = TextDecoration.Underline), at, at + SCAN_WAY.length) } }
-            }, if (scans == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Scan your QR code", onClick = a::scan).heightIn(min = 48.dp), color = Muted, textAlign = TextAlign.Center,
+            }, if (scans == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = SCAN, onClick = a::scan).heightIn(min = 48.dp), color = Muted, textAlign = TextAlign.Center,
         )
         if (state.locked) {
             Text(state.lockLine.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
@@ -243,7 +243,7 @@ private fun Home(a: MainActivity, state: State) {
         state.lockCauses.forEach { Text(it, color = Muted) }
         if (state.waitUntil != 0L) Text("Lost tag: ${waitLabel(state.waitUntil)}", color = Accent, textAlign = TextAlign.Center)
         a.message?.let { Text(it, color = Accent, textAlign = TextAlign.Center) }
-        if (state.locked && state.keys.any { it.printed }) TextButton(onClick = a::scan) { Text("Scan your QR code") }
+        if (state.locked && state.keys.any { it.printed }) TextButton(onClick = a::scan) { Text(SCAN) }
 
         if (!state.locked) MissedCard()
         InviteCard(a, state)
@@ -680,7 +680,7 @@ fun handLabel(state: State, now: Long, zone: ZoneId) = "Your phone will stay loc
 private fun PickMode(a: MainActivity, state: State) = Window("You're not in a scheduled mode right now", handLabel(state, SteadyClock.now(), Repo.zone()).wholeTimes(), { a.pickMode = false }) {
     state.usable.forEachIndexed { i, m ->
         val lock = { a.report(Repo.lockNow(m.id)) }
-        val label = "${m.name}: ${when (m.allowed.size) { 0 -> "no apps"; 1 -> "1 app"; else -> "${m.allowed.size} apps" }}"
+        val label = "${m.name}: ${when (m.allowed.size) { 0 -> "only Always On"; 1 -> "1 app"; else -> "${m.allowed.size} apps" }}"
         if (i == 0) Button(lock, Modifier.fillMaxWidth()) { Text(label) } else OutlinedButton(lock, Modifier.fillMaxWidth()) { Text(label) }
     }
     TextButton(onClick = { a.pickMode = false }, Modifier.fillMaxWidth()) { Text("Not now") }
@@ -737,7 +737,7 @@ fun Window(title: String, text: String?, onClose: () -> Unit, buttons: @Composab
 private fun SpareTag(a: MainActivity) = AlertDialog(
     onDismissRequest = {}, // The tag is still close by, so don't lose this to a stray touch.
     title = { Text(if (a.hasNfc) "Add a spare tag?" else "Make a spare code?") },
-    text = { Text("${if (a.hasNfc) "Any tag you add" else "Any code you add"} unlocks your phone. If you ever lose the only one, you still have $EMERGENCY_PER_MONTH emergency unlocks a month, but a spare is easier. Keep it somewhere safe.") },
+    text = { Text("${if (a.hasNfc) "Any tag you add" else "Any code you add"} unlocks your phone, so a spare helps if you lose one. Keep it somewhere safe.\n\nLost them all? $WAY_OUT") },
     confirmButton = { TextButton(onClick = { a.askSpare = false; if (a.hasNfc) a.startPairing() else a.makeCode() }) { Text(if (a.hasNfc) "Add a spare" else "Make a spare") } },
     dismissButton = { TextButton(onClick = { a.askSpare = false }) { Text("Not now") } },
 )

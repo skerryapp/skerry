@@ -56,7 +56,7 @@ fun QrPage(a: MainActivity, state: State) = Page(
             OutlinedButton({ a.printCode(text) }) { Text("Print") }
             OutlinedButton({ a.message = null; a.saveCode() }) { Text("Save as a picture") }
         }
-        if (done != null) Text("This code locks and unlocks your phone. If you lose the paper, print it again here. During a lock you can't open this page.", color = Muted)
+        if (done != null) Text("This code locks and unlocks your phone. $SCAN_HOW If you lose the paper, print it again here. During a lock you can't open this page.", color = Muted)
         else {
             Text("Your code works once you've scanned the printed one. You'll find it under Tags, also to print it again later.", color = Muted)
             val due = remember(a.refresh) { state.waitingFor(a.codeKey(text), SteadyClock.now(), Repo.zone()).joinToString(", ") { it.label } }

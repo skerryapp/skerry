@@ -21,7 +21,7 @@ enum class Suggestion(val title: String, val about: String, private val days: Se
     SLEEP("Sleep", "Every night from 10 to 8, with only the few apps you allow.", DayOfWeek.entries.toSet(), 22 * 60, 8 * 60),
     WEEKEND("Weekend", "Saturday and Sunday, by surprise: 3 hours a day, up to 45 minutes at a time, with only the apps you allow.", setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 9 * 60, 21 * 60, 180, 45),
     OUTSIDE("Outside", "For a walk, a hike or a ride. You lock it yourself when you head out, or plan it for a day, with only what helps out there, such as maps, music and your camera.", setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), 9 * 60, 17 * 60, timed = false),
-    HIDEAWAY("Hideaway", "Allows no apps, and comes by surprise: 2 hours a day, up to 30 minutes at a time. Just you, your island, and phone calls.", DayOfWeek.entries.toSet(), 9 * 60, 21 * 60, 120, 30);
+    HIDEAWAY("Hideaway", "By surprise: 2 hours a day, up to 30 minutes at a time. Only calls, alarms and your Always On apps work.", DayOfWeek.entries.toSet(), 9 * 60, 21 * 60, 120, 30);
 
     fun schedule(mode: String) = Schedule(UUID.randomUUID().toString(), days, from, to, total, longest, Random.nextLong(), mode)
 }

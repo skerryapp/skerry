@@ -128,7 +128,7 @@ fun DeleteMode(mode: Mode, state: State, onClose: () -> Unit, onDelete: () -> Un
 /** What Hideaway shows in place of the app list. */
 @Composable
 fun Everything(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
-    Text("No apps are allowed", style = MaterialTheme.typography.titleLarge)
-    Text("For a little while, it's just you and your island. You're never cut off: phone calls, alarms and your Always On apps still work.")
-    Text("Apps you install later are blocked too, so there's nothing to choose here.", color = Muted)
+    Text("Only your Always On apps open", style = MaterialTheme.typography.titleLarge)
+    Text("For a little while, it's just you and your island. You're never cut off: phone calls and alarms work too.")
+    Text("All other apps are blocked, also ones you install later, so there's nothing to choose here.", color = Muted)
 }

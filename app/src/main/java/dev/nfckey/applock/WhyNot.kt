@@ -42,6 +42,10 @@ fun WaitingRow(a: MainActivity, mode: Mode, state: State) {
 
 const val SCAN_WAY = "scan your QR code"
 
+/** The button on the Lock tab while locked, and what the printed page says about it. */
+const val SCAN = "Scan your QR code"
+const val SCAN_HOW = "Open ${BuildConfig.APP_NAME} and tap \"$SCAN\"."
+
 /** Names only the ways there are, all in one place: "Three ways to lock: tap your tag, hold the icon, or scan your QR code." */
 fun State.waysTo(lock: String) = when {
     keys.none { it.printed } -> "Tap your tag or hold the icon to $lock."
