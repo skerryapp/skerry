@@ -26,7 +26,7 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.concurrent.thread
 
-enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, QR, SCAN, FIND_TAG }
+enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, SWITCH_ON, QR, SCAN, FIND_TAG }
 
 /** The pages that only tell you something, so they stay open while locked. */
 val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY)
@@ -498,7 +498,11 @@ class MainActivity : NfcActivity() {
         private set
 
     /** Every way to app blocking goes through here, so nobody gets there without having agreed. */
-    fun openAccessibility() = if (Repo.agreed) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else consent = true
+    fun openAccessibility() { if (Repo.agreed) { triedSwitch = false; screen = Screen.SWITCH_ON } else consent = true }
+    /** Whether Android's settings were opened from [SwitchOn]. Whoever comes back to it may need more help. */
+    var triedSwitch by mutableStateOf(false)
+        private set
+    fun showAccessibility() { triedSwitch = true; startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     fun agree() {
         Repo.agreed = true
         consent = false

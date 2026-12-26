@@ -56,6 +56,8 @@ fun Modes(a: MainActivity, state: State) = Column(
         }
     }
     Button(onClick = { a.screen = Screen.SUGGEST }) { Text(if (state.noMode) "Pick your first mode" else "Add a mode") }
+    Heading("In the car, and with headphones")
+    ConnectRows(a, state)
 }
 
 /** When a mode locks and what it leaves open, in a few short lines. */

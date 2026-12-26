@@ -18,9 +18,10 @@ import androidx.compose.ui.unit.dp
 
 private const val APP = BuildConfig.APP_NAME
 
-/** Only apps from outside a big store are held back like this. */
-private const val RESTRICTED = " If your phone says \"Restricted setting\", come back and open the app info: tap the three dots, choose \"Allow restricted settings\", then try again. Android holds this back for apps from outside a big store, so allow it only for apps you trust."
-val BLOCKING = "This lets $APP notice when you open a blocked app, and cover it. Find $APP in the list, maybe under \"Installed apps\", and switch it on." + if (BuildConfig.PLAY) "" else RESTRICTED
+const val BLOCKING = "This lets $APP notice when you open a blocked app, and cover it."
+const val LOCK_BUTTON = "Lock button in the swipe-down panel"
+const val STAY_ON = "Keep blocking if it stops"
+const val EXTRAS = "Extras"
 const val FIRM = "Once you're locked, you're locked"
 /** Losing the tag is what people fear most, so every page, the website and F-Droid say this the same way. */
 const val WAY_OUT = "You have $EMERGENCY_PER_MONTH emergency unlocks each month, in $APP's Help tab. After that, you can still get out with a $WAIT_HOURS-hour wait. You're never locked out for good."
@@ -28,7 +29,7 @@ const val NO_KEY = "Can't get to your tag or code?"
 const val LOST = "$NO_KEY $WAY_OUT"
 const val AGAIN = "Your phone unlocks for $DEFAULT_UNLOCK minutes, then locks again by itself. You can also choose 30 minutes, or end the lock."
 const val COMPARE = "The Activity tab compares your screen time with your locked time. That way you can see if you're reaching your goals, or if your $APP settings need adjusting."
-const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too, except for Wi-Fi. While you're unlocked, you can switch this off or uninstall $APP at any time."
+const val UNINSTALL = "$APP then can't be uninstalled during a lock, and your phone's Settings stay closed, except for Wi-Fi. While you're unlocked, you can turn this off or uninstall $APP at any time. Android asks for your OK once."
 
 /** In the version for Google Play: the choice to keep $APP from being uninstalled or switched off during a lock. */
 const val PROTECTION = "Uninstall protection"
@@ -41,7 +42,6 @@ const val OFF_SWITCH = "Pick your off switch"
 const val NAME_IS = "A skerry is a small, rocky island, set apart by the sea, where seals rest and seabirds nest. $APP turns your phone into one: quiet, with only what you need, and a little distance from the noise."
 const val CALLS = "Phone calls and your phone's alarm clock always work."
 const val OTHER_CALLS = "Texts, WhatsApp calls and other alarm apps need to be in Always On."
-const val CALM = "It can feel strange to lock your phone at first. But phone calls and your phone's alarm clock always work, and so do the apps you choose. Most of the rest can wait."
 const val KEEP = "Lock away the scrolling. Keep what you need."
 const val KEEP_WHY = "$CALLS So do the apps you mark as Always On, like your child's school, your bank or your messages."
 const val AWAY = "The off switch is in another room."
@@ -60,40 +60,36 @@ private val HOW = listOf(
     Triple(R.drawable.teach_unlock, "Walk back to unlock", "Go back to your tag or code, and tap or scan again. $AGAIN"),
 )
 
+@Composable
+fun HowItWorks() = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    HOW.forEach { (picture, what, more) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Teach(picture, Modifier.width(136.dp))
+            Column {
+                Text(what, fontWeight = FontWeight.SemiBold)
+                Text(more, color = Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
 /** A screen of the guided setup, in this order. One that is [done] already is passed over. */
 private enum class Step(
-    val title: String, val why: String, val action: String, val done: (MainActivity, State) -> Boolean, val go: MainActivity.() -> Unit,
-    val more: Pair<String, MainActivity.() -> Unit>? = null, val onSkip: () -> Unit = {},
+    val title: String, val why: String, val action: String, val done: (MainActivity, State) -> Boolean, val go: MainActivity.() -> Unit, val onSkip: () -> Unit = {},
 ) {
-    ALWAYS("Which apps must always work?", "$CALM\n\nSo first, pick the apps you always need, like your child's school, your bank or your messages. These Always On apps open during every lock. $OTHER_CALLS\n\nFor each mode you set up, such as Work or Sleep, you can allow more apps.", "Choose apps", { _, s -> s.alwaysOn.isNotEmpty() }, { screen = Screen.ALWAYS_ON }),
+    ALWAYS("Which apps must always work?", "$CALLS\n\nNow pick the apps you always need, like your child's school, your bank or your messages. They open during every lock. We call that Always On.\n\n$OTHER_CALLS", "Choose apps", { _, s -> s.alwaysOn.isNotEmpty() }, { screen = Screen.ALWAYS_ON }),
     TAG(OFF_SWITCH, "It locks your phone, and it's the way to unlock it again. Both kinds work the same. Nothing locks until you've added one.", "", { _, s -> s.keys.isNotEmpty() }, {}),
-    MODE("Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed during a lock. It can also lock your phone by itself, if you set it up that way. You can have as many as you like.", "Pick a mode", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
+    MODE("Pick your first mode", "A mode, such as Work or Sleep, says which apps you can use, and when your phone locks.", "Pick a mode", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
     APPS("Choose which apps to allow", "Tick the apps that still open during a lock. Your mode has none yet.", "Choose apps", { _, s -> s.noMode || s.modes.any { it.filled } }, { editMode(Repo.state.value.current.id) }),
-    BLOCKER("Turn on app blocking", BLOCKING, "Open settings", { _, _ -> Repo.blockerOn() }, MainActivity::openAccessibility, ("App info" to MainActivity::openAppInfo).takeIf { !BuildConfig.PLAY }),
+    BLOCKER("Turn on app blocking", "$BLOCKING Nothing is blocked without it.\n\nWe'll show you what to tap.", "Turn on", { _, _ -> Repo.blockerOn() }, MainActivity::openAccessibility),
     ADMIN(
-        if (BuildConfig.PLAY) PROTECTION else FIRM, if (BuildConfig.PLAY) PROTECT else "$UNINSTALL\n\n$LOST", "Turn on",
+        if (BuildConfig.PLAY) PROTECTION else FIRM, if (BuildConfig.PLAY) PROTECT else UNINSTALL, "Turn on",
         { _, _ -> Repo.protectionSettled() }, MainActivity::openAdmin, onSkip = { Repo.protectionAsked = true },
     ),
-    // It's on already, so this one is about having answered it.
-    HOME(ISLAND, "During a lock, your home screen becomes a peaceful island: just the time and the apps you allow.\n\nYou can switch it on or off in More Settings.", "", { _, _ -> Repo.islandAsked }, {}),
-    CAR(
-        "Do you drive?", "Your phone can lock by itself in the car, and open only maps and audio. It's off unless you turn it on.\n\nPick your car on the next page. With Android Auto it works without that.", "Turn on Driving",
-        // Android Auto needs no car picked, so having seen that page is enough.
-        { _, s -> s.drivingOn(SteadyClock.now()) && (Repo.carAsked || s.drivingCars.isNotEmpty()) },
-        { Repo.edit { it.copy(drivingOffUntil = 0) }; Repo.carAsked = false; screen = Screen.DRIVING_CARS },
-        onSkip = { Repo.carAsked = true; Repo.edit { it.copy(drivingOffUntil = FOREVER) } },
-    ),
-    AUDIO(
-        "Do you use speakers or headphones?", "Your phone can lock by itself while they're connected, and open only music, podcasts and the like. That way you can listen without scrolling. It's off unless you pick a device.", "Pick a device",
-        { _, s -> s.devices(s.listening).isNotEmpty() }, { screen = Screen.LISTENING },
-    ),
-    QUIET(
-        "Hide notifications", "Hides notifications from blocked apps during a lock, counts them, and brings them back afterwards. $APP doesn't keep what they say. Find $APP in the list and switch it on.", "Open settings",
-        { _, _ -> Repo.quietOn() }, MainActivity::openNotifications,
-    ),
-    USAGE("See if $APP is helping", "$COMPARE\n\n$APP also saves which apps you use, how long and at what hour. All of this is private and stays on your phone. Find $APP in the list and switch it on.", "Open settings", { a, _ -> Usage.allowed(a) }, MainActivity::openUsageAccess),
-    BACKUP("Turn on the backup blocker", "Android can switch off app blocking by itself, though it rarely does. The backup then keeps blocking until the lock ends, and warns you.", "Set it up", { a, _ -> Backup.ready(a) }, { screen = Screen.BACKUP }),
-    TILE("Add the Quick Settings button", "Lock your phone from the panel you swipe down.", "Add it", { _, _ -> Repo.tileAdded }, MainActivity::addTile),
+    ;
+
+    /** What people count as steps: picking a mode and its apps is one. */
+    val number get() = if (this >= APPS) ordinal else ordinal + 1
 }
 
 /** The guided setup. It takes the place of the Lock tab until it's finished or left, so every page that leads back there leads back here. */
@@ -110,15 +106,7 @@ fun Guide(a: MainActivity, state: State) {
             // After the first question, as people want to know what they keep before how it works.
             how && step != Step.ALWAYS -> {
                 Title("How it works")
-                HOW.forEach { (picture, what, more) ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Teach(picture, Modifier.width(136.dp))
-                        Column {
-                            Text(what, fontWeight = FontWeight.SemiBold)
-                            Text(more, color = Muted, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
+                HowItWorks()
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp), Arrangement.spacedBy(8.dp)) {
                     Text(NO_KEY, fontWeight = FontWeight.SemiBold)
                     Text(WAY_OUT, color = Muted, style = MaterialTheme.typography.bodyMedium)
@@ -131,29 +119,22 @@ fun Guide(a: MainActivity, state: State) {
                 Title(if (ready) "You're all set" else "That's it for now")
                 Text(if (ready && state.onlyDevices) "Your phone locks while your device is connected. To lock by hand too, add another mode." else if (ready) "${state.waysTo("lock your phone")} The icon is on the next screen." else "The next screen shows what's still missing before your phone can lock.", color = Muted)
                 if (ready && !state.onlyDevices) Text(firstLock(state.keys), color = Muted)
-                Text("You can go through these steps again from More Settings.", color = Muted)
                 Button(onClick = ::leave) { Text("Done") }
+                WantMore(a, state)
             }
             else -> {
-                LinearProgressIndicator({ step.ordinal.toFloat() / Step.entries.size }, Modifier.fillMaxWidth(), color = Accent, trackColor = Panel, drawStopIndicator = {})
+                Text("Step ${step.number} of ${Step.ADMIN.number}", color = Accent)
+                LinearProgressIndicator({ step.number.toFloat() / Step.ADMIN.number }, Modifier.fillMaxWidth(), color = Accent, trackColor = Panel, drawStopIndicator = {})
                 val noTags = step == Step.TAG && !a.hasNfc
                 Title(if (noTags) "Print your off switch" else step.title)
                 Text(if (noTags) "$NO_NFC Print one to lock your phone, and to unlock it again. Nothing locks before that." else step.why, color = Muted)
                 a.message?.let { Text(it, color = Accent) }
-                if (step == Step.HOME) {
-                    fun set(on: Boolean) { Repo.edit { it.copy(islandHome = on) }; Repo.islandAsked = true; pass(step) }
-                    IslandPreview()
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { set(true) }) { Text(if (state.islandHome) "Keep it on" else "Turn it on") }
-                        TextButton(onClick = { set(false) }) { Text(if (state.islandHome) "Turn it off" else "Leave it off") }
-                    }
-                } else if (step == Step.TAG) {
+                if (step == Step.TAG) {
                     UnfinishedCode(a)
                     OffSwitches(a)
                     TextButton(onClick = { pass(step) }) { Text("Skip for now") }
                 } else FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { a.message = null; step.go(a) }) { Text(step.action) }
-                    step.more?.let { (label, go) -> OutlinedButton(onClick = { go(a) }) { Text(label) } }
                     TextButton(onClick = { step.onSkip(); pass(step) }) { Text(if (step == Step.ADMIN && BuildConfig.PLAY) "No thanks" else if (step == Step.ALWAYS) "None for now" else "Skip") }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -162,6 +143,61 @@ fun Guide(a: MainActivity, state: State) {
         }
     }
 }
+
+/** Everything the setup doesn't need. Each of these is in More Settings or Modes too, so nobody has to look at them now. */
+@Composable
+private fun WantMore(a: MainActivity, state: State) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Heading("Want more?")
+    Text("All of this is optional. You'll find it again later, under Modes and More Settings.", color = Muted)
+    ConnectRows(a, state)
+    IslandRow(state)
+    NotificationsRow(a)
+    HelpingRow(a)
+    StayOnRow(a)
+    LockButtonRow(a)
+}
+
+/** The two ways to lock that need something to connect. */
+@Composable
+fun ConnectRows(a: MainActivity, state: State) {
+    Row2("Driving", drivingLabel(state), "Locks by itself in the car") { a.message = null; a.screen = Screen.DRIVING }
+    Row2(LISTEN, listeningLabel(state), "Lock while they're connected") { a.message = null; a.screen = Screen.LISTENING }
+}
+
+@Composable
+fun IslandRow(state: State) = SwitchRow(
+    ISLAND, "Turn your home screen into a peaceful island. While you're locked, it shows only the time and the apps you allow.", state.islandHome,
+) { on -> Repo.edit { it.copy(islandHome = on) } }
+
+@Composable
+fun NotificationsRow(a: MainActivity) {
+    var ask by remember { mutableStateOf(false) }
+    Row2("Hide notifications", if (remember(a.refresh) { Repo.quietOn() }) "On" else "Off", "From blocked apps, while you're locked.") { if (Repo.quietOn()) a.openNotifications() else ask = true }
+    if (ask) AskAccess("Hide notifications", "$APP needs notification access to hide notifications from blocked apps during a lock and bring them back afterwards. It doesn't keep what they say. Find $APP in the list and switch it on.", a::openNotifications) { ask = false }
+}
+
+@Composable
+private fun HelpingRow(a: MainActivity) {
+    var ask by remember { mutableStateOf(false) }
+    val on = remember(a.refresh) { Usage.allowed(a) }
+    Row2("See if $APP is helping", if (on) "On" else "Off", "Your screen time next to your locked time.") { if (on) a.openUsageAccess() else ask = true }
+    if (ask) AskAccess("See if $APP is helping", "$COMPARE\n\n$APP also saves which apps you use, how long and at what hour. All of this is private and stays on your phone. Find $APP in the list and switch it on.", a::openUsageAccess) { ask = false }
+}
+
+@Composable
+fun StayOnRow(a: MainActivity) = Row2(STAY_ON, if (remember(a.refresh) { Backup.ready(a) }) "On" else "Off", "A backup, for if Android switches $APP off.") { a.message = null; a.screen = Screen.BACKUP }
+
+@Composable
+fun LockButtonRow(a: MainActivity) = Row2(LOCK_BUTTON, if (remember(a.refresh) { Repo.tileAdded }) "On" else "Add", "One tap locks your phone.") { a.addTile() }
+
+@Composable
+private fun AskAccess(title: String, why: String, onOpen: () -> Unit, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(title) },
+    text = { Text(why) },
+    confirmButton = { TextButton(onClick = { onClose(); onOpen() }) { Text("Open settings") } },
+    dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+)
 
 /** Locking with the icon works anywhere, so the first lock could otherwise start far from the way out of it. */
 fun firstLock(keys: List<Key>): String {

@@ -35,7 +35,8 @@ class ConsentTest {
         a.openAccessibility(); wait(); assertTrue("asked again", a.consent)
         a.agree(); wait(); assertTrue(Repo.blockerOn()); assertNull("it's on already", opened()); assertEquals(Tap.LOCKED, Repo.lockNow())
         Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "")
-        a.openAccessibility(); assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, opened())
+        a.openAccessibility(); assertFalse(a.consent); assertEquals("shows what to tap first", Screen.SWITCH_ON, a.screen); assertNull(opened())
+        a.showAccessibility(); assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, opened())
     }
 
     @Test fun onlyAnUpdateKeepsBlockingWithoutAsking() {

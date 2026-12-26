@@ -99,6 +99,12 @@ class CoreTest {
         assertEquals(0, s.copy(reasons = listOf(Reason(DRIVING_REASON, "Car", null, DRIVING))).limitFor("fun", now))
     }
 
+    @Test fun `activity starts with today in a sentence`() {
+        val day = Day(LocalDate.of(2027, 1, 14), 3 * 3_600_000L, 2 * 3_600_000L, 0)
+        assertEquals("Today: locked 3 h, on your phone 2 h.", todayLine(day)); assertEquals("Today: locked 3 h.", todayLine(day.copy(screen = null)))
+        assertEquals("Today: not locked yet, on your phone 2 h.", todayLine(day.copy(locked = 0)))
+    }
+
     @Test fun `only the Wi-Fi pages of Settings stay open`() {
         fun covered(page: String) = Cover.isSettings(android.content.ComponentName("com.android.settings", "com.android.settings.$page"))
         for (page in listOf("Settings\$WifiSettingsActivity", "wifi.WifiPickerActivity", "wifi.WifiDialogActivity", "Settings\$NetworkProviderSettingsActivity", "panel.SettingsPanelActivity")) assertFalse(page, covered(page))

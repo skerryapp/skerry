@@ -105,7 +105,10 @@ fun LockUi(a: MainActivity) {
             Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY -> Screen.HELP
             Screen.MOVE, Screen.APP_LIST -> Screen.MORE
             Screen.KEYS -> if (!state.noMode) Screen.MORE else Screen.HOME // During setup the next step is on the Lock tab.
-            Screen.BACKUP, Screen.LABS -> Screen.MORE
+            Screen.LABS -> Screen.MORE
+            // Both are also offered at the end of the setup.
+            Screen.BACKUP -> if (Repo.guide) Screen.HOME else Screen.MORE
+            Screen.DRIVING, Screen.LISTENING -> if (Repo.guide) Screen.HOME else Screen.MODES
             Screen.PAUSE_APPS, Screen.LIMITS -> Screen.LABS
             Screen.QR -> a.codeFrom
             Screen.SCAN -> a.scanFrom
@@ -163,6 +166,7 @@ fun LockUi(a: MainActivity) {
                 Screen.NAME -> NameMode(a, state)
                 Screen.MORE -> MoreSettings(a, state)
                 Screen.MOVE -> MoveScreen(a)
+                Screen.SWITCH_ON -> SwitchOn(a)
                 Screen.LABS -> LabsScreen(a, state)
                 Screen.PAUSE_APPS -> PauseApps(state)
                 Screen.LIMITS -> LimitsPage(a, state)
@@ -176,7 +180,7 @@ fun LockUi(a: MainActivity) {
         val tabs = listOf(Screen.HOME to "Lock", Screen.ACTIVITY to "Activity", Screen.HELP to "Help")
         val tab = tabs.indexOfFirst { it.first == a.screen }
         if (setup && a.screen == Screen.APPS) DoneBar(a, state.mode(a.editingMode))
-        else if (guide) { if (a.screen !in setOf(Screen.HOME, Screen.PAIR, Screen.NAME, Screen.EDIT_SCHEDULE)) BackToGuide(a) }
+        else if (guide) { if (a.screen !in setOf(Screen.HOME, Screen.PAIR, Screen.NAME, Screen.EDIT_SCHEDULE, Screen.SWITCH_ON)) BackToGuide(a) }
         else if (tab >= 0) {
             PrimaryTabRow(tab, containerColor = Ink, contentColor = Accent) {
                 tabs.forEach { (screen, name) -> Tab(a.screen == screen, { a.screen = screen }, text = { Text(name) }, unselectedContentColor = Muted) }
@@ -263,8 +267,7 @@ private fun Home(a: MainActivity, state: State) {
         } else if (!blockerOn) {
             Card(
                 if (state.locked) "Blocking has stopped working" else "Turn on app blocking",
-                BLOCKING,
-                "Open settings", a::openAccessibility, "App info".takeIf { !BuildConfig.PLAY }, a::openAppInfo,
+                "$BLOCKING Nothing is blocked without it.", "Turn on", a::openAccessibility,
             )
         }
 
@@ -276,7 +279,7 @@ private fun Home(a: MainActivity, state: State) {
         if (stalled) {
             val fix = "Android has app blocking switched on, but it isn't running."
             if (state.locked) Card("App blocking has stopped", fix + (if (backupOn) " The backup is blocking your apps for now." else "") + " Restarting your phone usually fixes it.")
-            else Card("App blocking has stopped", "$fix Switch ${BuildConfig.APP_NAME} off and on again, or restart your phone.", "Open accessibility settings", a::openAccessibility)
+            else Card("App blocking has stopped", "$fix Switch ${BuildConfig.APP_NAME} off and on again, or restart your phone.", "Open accessibility settings", a::showAccessibility)
         }
 
         if (blockerOn && state.keys.isEmpty()) Card(
@@ -309,9 +312,7 @@ private fun Home(a: MainActivity, state: State) {
             AppearanceRow()
         }
         if (!state.locked) {
-            Row2("Modes", if (state.noMode) "Add" else "${state.modes.size}", "Which apps to allow, and when") { a.message = null; a.screen = Screen.MODES }
-            Row2("Driving", drivingLabel(state), "Locks by itself in the car") { a.message = null; a.screen = Screen.DRIVING }
-            Row2(LISTEN, listeningLabel(state), "Lock while they're connected") { a.message = null; a.screen = Screen.LISTENING }
+            Row2("Modes", if (state.noMode) "Add" else "${state.modes.size}", "Which apps, and when it locks") { a.message = null; a.screen = Screen.MODES }
             Row2("Always On", countLabel(state.alwaysOn.size), "These apps are never blocked") { a.message = null; a.screen = Screen.ALWAYS_ON }
             Row2("More Settings", "", "Tags, island home screen and more") { a.message = null; a.screen = Screen.MORE }
         }
@@ -386,33 +387,23 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
     a.message?.let { Text(it, color = Accent) }
     Heading("Tags and look")
     Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "And QR codes, to lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
-    Row2("Quick Settings button", if (remember(a.refresh) { Repo.tileAdded }) "On" else "Add", "Lock from the panel you swipe down.") { a.addTile() }
+    LockButtonRow(a)
     AppearanceRow()
     Heading("While you're locked")
-    SwitchRow(
-        ISLAND, "Turn your home screen into a peaceful island. While you're locked, it shows only the time and the apps you allow.", state.islandHome,
-    ) { on -> Repo.islandAsked = true; Repo.edit { it.copy(islandHome = on) } }
+    IslandRow(state)
     if (BuildConfig.PLAY) {
         var on by remember(a.refresh) { mutableStateOf(Repo.adminOn()) }
         // Turning it on is up to Android, which asks first.
         SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
     }
-    var askQuiet by remember { mutableStateOf(false) }
-    Row2("Hide notifications", if (remember(a.refresh) { Repo.quietOn() }) "On" else "Off", "From blocked apps, while you're locked.") { if (Repo.quietOn()) a.openNotifications() else askQuiet = true }
-    if (askQuiet) AlertDialog(
-        onDismissRequest = { askQuiet = false },
-        title = { Text("Hide notifications") },
-        text = { Text("${BuildConfig.APP_NAME} needs notification access to hide notifications from blocked apps during a lock and bring them back afterwards. It doesn't keep what they say. Find ${BuildConfig.APP_NAME} in the list and switch it on.") },
-        confirmButton = { TextButton(onClick = { askQuiet = false; a.openNotifications() }) { Text("Open settings") } },
-        dismissButton = { TextButton(onClick = { askQuiet = false }) { Text("Cancel") } },
-    )
-    Row2("Backup blocker", if (remember(a.refresh) { Backup.ready(a) }) "On" else "Off", "Keeps blocking if Android switches the main one off.") { a.message = null; a.screen = Screen.BACKUP }
+    NotificationsRow(a)
+    StayOnRow(a)
     Heading("Setup and files")
     Row2("Setup, step by step", "", "Goes through whatever isn't switched on yet.") { a.message = null; Repo.guide(true); a.screen = Screen.HOME }
     Row2("Move to a new phone", "", "Copy your setup with a file.") { a.message = null; a.screen = Screen.MOVE }
     Row2("Save app list", "", "A file that shows how your apps are sorted and suggested.") { a.message = null; a.screen = Screen.APP_LIST }
-    Heading("Optional extras")
-    Row2("Labs", "", "New things to try, all off at first.") { a.message = null; a.screen = Screen.LABS }
+    Heading("New things to try")
+    Row2(EXTRAS, "", "Optional, and all off at first.") { a.message = null; a.screen = Screen.LABS }
 }
 
 @Composable

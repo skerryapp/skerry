@@ -15,7 +15,7 @@ private const val APP = BuildConfig.APP_NAME
 
 @Composable
 fun BackupScreen(a: MainActivity) = Page(
-    "Backup blocker", "If Android ever switches off app blocking, the backup keeps your apps blocked until the lock ends, and a notification tells you. It runs only during a lock, and stops by itself when the main one is back. It needs these once.",
+    STAY_ON, "If Android ever switches off app blocking, the backup keeps your apps blocked until the lock ends, and a notification tells you. It runs only during a lock, and stops by itself when the main one is back. It needs these once.",
 ) {
     val sees = remember(a.refresh) { Usage.allowed(a) }
     val covers = remember(a.refresh) { Settings.canDrawOverlays(a) }

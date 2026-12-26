@@ -243,14 +243,6 @@ class TagFlowTest {
         Repo.guide(false); Repo.guide(true)
         assertFalse("started over", Repo.guideRead); assertTrue(Repo.guideSkipped.isEmpty())
         Repo.guide(false)
-
-        // The island question is asked once. Nobody who set up an earlier version gets it again.
-        val prefs = app.getSharedPreferences("app", 0)
-        fun after(guide: Boolean) = Repo.apply { guide(guide); prefs.edit().remove("islandAsked").commit(); init(app) }.islandAsked
-        Repo.welcomed = true; assertTrue("updated", after(false)); assertFalse("updated halfway through the setup", after(true))
-        Repo.islandAsked = true; Repo.guide(false); Repo.guide(true); assertTrue("opened again", Repo.islandAsked)
-        prefs.edit().clear().commit(); Repo.init(app); assertFalse("new", Repo.islandAsked)
-        Repo.init(app); assertFalse("new, opened a second time", Repo.islandAsked)
     }
 
     /** Per app since 0.19: past days are added even where their totals were saved before, and each only once. */

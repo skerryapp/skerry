@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -96,9 +97,18 @@ fun AlwaysOn(state: State) {
 }
 
 @Composable
-fun Suggestions(a: MainActivity, state: State) = Page(if (state.noMode) "Pick your first mode" else "Add a mode", "Pick one to start from, then change anything you like. Its times come first, then its apps. Driving and headphones have their own pages on the Lock tab.") {
-    state.suggestions().forEach { s -> Card(s.title, s.about, "Set up ${s.title} mode", { a.addMode(s) }) }
-    Card("Your own", "Start from scratch, with a name you choose.", "Set up your own mode", { a.ownName = ""; a.screen = Screen.NAME })
+fun Suggestions(a: MainActivity, state: State) = Page(if (state.noMode) "Pick your first mode" else "Add a mode", "You can change everything later.") {
+    val all = state.suggestions()
+    val first = all.filter { it == Suggestion.WORK || it == Suggestion.SLEEP }
+    var more by rememberSaveable { mutableStateOf(first.isEmpty()) }
+    @Composable
+    fun Offer(s: Suggestion) = Card(s.title, s.about, "Set up ${s.title} mode", { a.addMode(s) })
+    first.forEach { Offer(it) }
+    if (!more) TextButton(onClick = { more = true }) { Text("More modes") }
+    else {
+        (all - first.toSet()).forEach { Offer(it) }
+        Card("Your own", "Start from scratch, with a name you choose.", "Set up your own mode", { a.ownName = ""; a.screen = Screen.NAME })
+    }
 }
 
 /** A mode of your own starts with its name, so that every page after this one can use it. */

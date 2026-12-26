@@ -50,7 +50,7 @@ object SetupFile {
 
 @Composable
 fun MoveScreen(a: MainActivity) = Page(
-    "Move to a new phone", "Put your setup in a file, copy it to the new phone, then load it there. It holds your modes and their times, driving, headphones, Labs and tags, so the same tags keep working.",
+    "Move to a new phone", "Put your setup in a file, copy it to the new phone, then load it there. It holds your modes and their times, driving, headphones, extras and tags, so the same tags keep working.",
 ) {
     a.message?.let { Text(it, color = Accent) }
     Card("On this phone", "Makes a file where you choose, such as Downloads or a memory stick. Anyone with the file can see your setup, but can't unlock your phone with it.", "Make a setup file", a::saveSetup)

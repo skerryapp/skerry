@@ -90,7 +90,7 @@ object Backup {
             }
         }
         val space = (16 * context.resources.displayMetrics.density).toInt()
-        note.text = "${BuildConfig.APP_NAME}: the backup blocker takes over"
+        note.text = "${BuildConfig.APP_NAME}: the backup takes over"
         note.setTextColor(context.getColor(R.color.paper))
         note.setBackgroundColor(context.getColor(R.color.ink))
         note.setPadding(space, space, space, space)

@@ -13,11 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /** How many cars, or whether it's on at all: without a car picked, Android Auto still starts it. */
-fun drivingLabel(state: State) = when {
-    !state.drivingOn(SteadyClock.now()) -> "Off"
-    state.drivingCars.isEmpty() -> "On"
-    else -> "${state.drivingCars.size}"
-}
+fun drivingLabel(state: State) = if (state.drivingOn(SteadyClock.now())) "On" else "Off"
 
 /** The names in the list are what the cars call themselves over Bluetooth, not cars you've named. */
 private const val CAR_BLUETOOTH = "Your car's Bluetooth"

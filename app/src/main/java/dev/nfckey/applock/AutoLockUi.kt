@@ -69,9 +69,17 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
     val new = a.settingUp
     val mode = state.mode(s.mode)
     val next = if (mode.everything) "Done" else "Next"
+    // Most people want only a start and an end. A mode that locks by surprise already, such as Hideaway, says so at the top.
+    val surprise = remember(s.id) { s.random }
+    var options by remember(s.id) { mutableStateOf(false) }
+    @Composable
+    fun Ways() {
+        Choice("The whole time", "Locked from start to finish.", !s.random) { a.editing = s.copy(total = 0) }
+        Choice("By surprise", "${mode.spoken} comes at moments you don't expect, inside the hours you pick.", s.random) { if (!s.random) a.editing = s.copy(total = 120) }
+    }
     Page(
         "When should ${mode.spoken} lock?",
-        if (new) "You can change this at any time." else "Pick how to lock, then the days and hours.",
+        if (new) "You can change this at any time." else if (surprise) "Pick how to lock, then the days and hours." else "Pick the days and hours.",
     ) {
         if (new) SwitchRow("Lock at set times", if (a.byItself) "On the days and hours below. Switch this off to lock only by hand." else "Off, so ${mode.spoken} only locks when you lock by hand${if (state.usable.any { it.id != mode.id }) " and choose ${mode.spoken}" else ""}.", a.byItself) { a.byItself = it }
         val appsNext = "Next, you'll choose which apps to allow. Everything else is blocked.".takeIf { new && !mode.everything }
@@ -79,8 +87,7 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
             appsNext?.let { Text(it, color = Muted) }
             return@Page Button(onClick = { if (mode.everything) a.saveMode() else a.closeEditor() }) { Text(next) }
         }
-        Choice("The whole time", "Locked from start to finish.", !s.random) { a.editing = s.copy(total = 0) }
-        Choice("By surprise", "${mode.spoken} comes at moments you don't expect, inside the hours you pick.", s.random) { if (!s.random) a.editing = s.copy(total = 120) }
+        if (surprise) Ways()
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             DayOfWeek.entries.forEach { d ->
                 val on = d in s.days
@@ -93,6 +100,7 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
         }
         TimeRow("From", s.from) { a.editing = s.copy(from = it) }
         TimeRow(if (s.to <= s.from) "To (next day)" else "To", s.to) { a.editing = s.copy(to = it) }
+        if (!surprise) { if (options) Ways() else TextButton(onClick = { options = true }) { Text("More options") } }
         if (s.random) {
             Stepper("Total time a day", minutesLabel(s.total), s.total > 15, s.total < 12 * 60) { a.editing = s.copy(total = s.total + 15 * it) }
             state.together(s)?.let { Text(it, color = Accent, style = MaterialTheme.typography.bodyMedium) }

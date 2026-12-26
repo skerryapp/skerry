@@ -19,7 +19,7 @@ fun listeningLabel(state: State): String {
     return when {
         devices.isEmpty() -> "Add"
         devices.none { it.on(SteadyClock.now()) } -> "Off"
-        else -> "${devices.count { it.on(SteadyClock.now()) }}"
+        else -> "On"
     }
 }
 

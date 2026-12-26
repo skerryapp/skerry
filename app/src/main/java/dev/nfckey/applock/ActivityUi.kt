@@ -49,6 +49,7 @@ fun ActivityTab(a: MainActivity, state: State) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
         Text("Activity", style = MaterialTheme.typography.headlineSmall)
+        Text(todayLine(r.day(r.today)), style = MaterialTheme.typography.titleMedium)
         if (!allowed) Card(
             "See if ${BuildConfig.APP_NAME} is helping",
             if (state.locked) "This needs a switch in your phone's Settings, so unlock your phone first."
@@ -94,6 +95,9 @@ fun ActivityTab(a: MainActivity, state: State) {
         Text("Your activity is private and stays on this phone. It's only there to show you if ${BuildConfig.APP_NAME} is making a difference.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
+
+/** For everyone who doesn't read charts. */
+fun todayLine(day: Day) = "Today: " + (if (day.locked < 60_000) "not locked yet" else "locked ${duration(day.locked)}") + day.screen?.let { ", on your phone ${duration(it)}" }.orEmpty() + "."
 
 /** Which modes locked the phone on [date], and when. Only what has been, so nothing here gives away a surprise lock to come. */
 @Composable

@@ -1,16 +1,23 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 31
+const val NEWS_FOR = 32
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "${BuildConfig.APP_NAME} is simpler now. Everything you set up works as before, and nothing is gone.",
+        "Driving and $LISTEN moved from the Lock tab to Modes.",
+        "Labs is now called $EXTRAS. The backup blocker is \"$STAY_ON\", and the Quick Settings button is \"$LOCK_BUTTON\". All are in More Settings.",
+        "Activity starts with today in one sentence, and Help with three pictures and what people ask most.",
+        "The setup has five steps, and shows what to tap to turn on app blocking.",
+    ),
+    31 to listOf(
         "Somewhere new during a lock? Tap \"$JOIN_WIFI\" on the Lock tab. The rest of Settings stays as it was.",
         "Activity shows how long you spent in each mode, day by day, and when. It counts from today.",
         "The Island home screen keeps your camera next to Phone, if it's in Always On or allowed in the mode that's on.",
-        "New in Labs: $LIMITS. Pick an app and its time for each day. When that's used up, it stays closed until midnight.",
-        "More Settings has a new order: your tags come first, and Labs is at the bottom.",
+        "New under $EXTRAS: $LIMITS. Pick an app and its time for each day. When that's used up, it stays closed until midnight.",
+        "More Settings has a new order: your tags come first, and $EXTRAS is at the bottom.",
         "Always On also suggests your notes app, for writing something down during a lock. Nothing is ticked for you.",
     ),
     30 to listOf(

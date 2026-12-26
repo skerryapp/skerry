@@ -22,8 +22,8 @@ private const val P = "android.permission."
 
 // A test checks that everything in the manifest is explained here. The F-Droid page uses the same words.
 val NEEDED = listOf(
-    Permission("Accessibility", "Notices when you open a blocked app and covers it, closes floating videos and split screens, keeps Settings closed during a lock, except for Wi-Fi, and shows the Island home screen. If you turn on \"Pause while unlocked\" or \"Daily time limits\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them.", P + "BIND_ACCESSIBILITY_SERVICE",
-        play = "Notices when you open a blocked app and covers it, closes floating videos and split screens, and shows the Island home screen. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock, except for Wi-Fi. If you turn on \"Pause while unlocked\" or \"Daily time limits\" in Labs, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them."),
+    Permission("Accessibility", "Notices when you open a blocked app and covers it, closes floating videos and split screens, keeps Settings closed during a lock, except for Wi-Fi, and shows the Island home screen. If you turn on \"Pause while unlocked\" or \"Daily time limits\" under Extras, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them.", P + "BIND_ACCESSIBILITY_SERVICE",
+        play = "Notices when you open a blocked app and covers it, closes floating videos and split screens, and shows the Island home screen. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock, except for Wi-Fi. If you turn on \"Pause while unlocked\" or \"Daily time limits\" under Extras, it also notices when you open one of the apps you chose for that. It checks which apps are on the screen, not what is in them."),
 )
 val OPTIONAL = listOf(
     Permission("NFC", "Reads the tag that locks and unlocks your phone, if you use one. Tags are never changed.", P + "NFC"),
@@ -31,18 +31,18 @@ val OPTIONAL = listOf(
         play = "If you turn on \"$PROTECTION\", this stops $APP from being uninstalled during a lock. It has no other powers over your phone."),
     Permission("Nearby devices (Bluetooth)", "Shows your paired devices, so you can pick your car or headphones, and notices when they connect. It doesn't search for other devices.", P + "BLUETOOTH_CONNECT"),
     Permission("Notification access", "Hides notifications from blocked apps during a lock, counts them, and brings them back afterwards. $APP doesn't keep what they say.", P + "BIND_NOTIFICATION_LISTENER_SERVICE"),
-    Permission("Usage access", "Compares your screen time with your locked time on the Activity tab, saves which apps you use, how long and at what hour, keeps to any daily time limits you set, and lets the backup blocker see which app is open. All of it stays on this phone.", P + "PACKAGE_USAGE_STATS"),
-    Permission("Display over other apps", "Lets the backup blocker cover a blocked app.", P + "SYSTEM_ALERT_WINDOW"),
+    Permission("Usage access", "Compares your screen time with your locked time on the Activity tab, saves which apps you use, how long and at what hour, keeps to any daily time limits you set, and lets \"Keep blocking if it stops\" see which app is open. All of it stays on this phone.", P + "PACKAGE_USAGE_STATS"),
+    Permission("Display over other apps", "Lets $APP cover a blocked app if app blocking ever stops.", P + "SYSTEM_ALERT_WINDOW"),
     Permission("Camera", "Reads the QR code you printed, if you use one instead of a tag. It's only on while you scan, and no picture is kept.", P + "CAMERA"),
     Permission("Do Not Disturb access", "Turns the screen black and white during a lock, if you switch that on. It isn't offered on Samsung phones, because they stay in color. Android ties this to Do Not Disturb, but $APP never silences anything.", P + "ACCESS_NOTIFICATION_POLICY"),
     Permission("Notifications", "Warns you if app blocking stops. $APP sends no other notifications.", P + "POST_NOTIFICATIONS"),
 )
 val AUTOMATIC = listOf(
     Permission("Run at startup", "Checks that blocking still works after your phone restarts.", P + "RECEIVE_BOOT_COMPLETED"),
-    Permission("Foreground service", "Keeps the backup blocker running during a lock, if the main one stops.", P + "FOREGROUND_SERVICE", P + "FOREGROUND_SERVICE_SPECIAL_USE"),
+    Permission("Foreground service", "Keeps apps blocked during a lock, if app blocking ever stops.", P + "FOREGROUND_SERVICE", P + "FOREGROUND_SERVICE_SPECIAL_USE"),
     Permission("Vibration", "Buzzes when your tag is read and when you lock.", P + "VIBRATE"),
     Permission("Advanced Protection status", "Warns you if this Android security setting is on, because it can stop $APP from blocking. Android 16 and later.", P + "QUERY_ADVANCED_PROTECTION_MODE"),
-    Permission("Quick Settings button", "Lets Android show the $APP button in the panel you swipe down.", P + "BIND_QUICK_SETTINGS_TILE"),
+    Permission("Lock button in the swipe-down panel", "Lets Android show it in the panel you swipe down.", P + "BIND_QUICK_SETTINGS_TILE"),
     Permission("Internal", "Added by Android's own building blocks. It keeps other apps from sending messages to $APP, and gives access to nothing.", BuildConfig.APPLICATION_ID + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"),
 )
 

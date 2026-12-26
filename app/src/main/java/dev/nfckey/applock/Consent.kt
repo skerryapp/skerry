@@ -22,7 +22,7 @@ val ACCESS = "$APP uses it to see which apps are on your screen, so it can cover
 fun ConsentPage(a: MainActivity) = Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp), Arrangement.spacedBy(16.dp)) {
     Text("$APP needs the Accessibility permission", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     Text(ACCESS)
-    Text("If you agree, Android's settings open and you switch it on there. If not, nothing is blocked, and you can come back to this later. While your phone is unlocked, you can switch it off again at any time.", color = Muted)
+    Text("If you agree, you switch it on in Android's settings, and the next page shows you how. If not, nothing is blocked, and you can come back to this later. While your phone is unlocked, you can switch it off again at any time.", color = Muted)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(onClick = a::agree) { Text("Agree") }
         OutlinedButton(onClick = a::disagree) { Text("Not now") }

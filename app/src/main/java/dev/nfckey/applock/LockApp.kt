@@ -53,8 +53,6 @@ object Repo {
         askStart = prefs.getBoolean("askStart", false)
         // Only a fresh install gets the welcome screen, not an update.
         if (!prefs.contains("welcomed")) welcomed = prefs.contains("state")
-        // Up to 0.18 the answer wasn't kept. Whoever is past the guided setup has given it.
-        if (!prefs.contains("islandAsked")) islandAsked = welcomed && !guide
         // Up to 0.24 nobody was asked. Whoever has blocking on in an older version keeps it.
         if (!prefs.contains("agreed")) agreed = welcomed && prefs.getInt("news", 0) < ASKS_SINCE && enabled()
         if (!prefs.contains("news")) prefs.edit { putInt("news", if (welcomed) 0 else BuildConfig.VERSION_CODE) }
@@ -192,11 +190,6 @@ object Repo {
         invite = code
         prefs.edit { putString("invite", code) }
     }
-
-    /** Whether the island home screen was chosen or turned down. It's on from the start, so being on doesn't say so. */
-    var islandAsked: Boolean
-        get() = prefs.getBoolean("islandAsked", false)
-        set(value) = prefs.edit { putBoolean("islandAsked", value) }
 
     /** Whether first-time setup has asked which device is the car. */
     var carAsked: Boolean
