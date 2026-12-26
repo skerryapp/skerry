@@ -28,11 +28,11 @@ const val NO_KEY = "Can't get to your tag or code?"
 const val LOST = "$NO_KEY $WAY_OUT"
 const val AGAIN = "Your phone unlocks for $DEFAULT_UNLOCK minutes, then locks again by itself. You can also choose 30 minutes, or end the lock."
 const val COMPARE = "The Activity tab compares your screen time with your locked time. That way you can see if you're reaching your goals, or if your $APP settings need adjusting."
-const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too. While you're unlocked, you can switch this off or uninstall $APP at any time."
+const val UNINSTALL = "Android needs your OK once, so that $APP can't be uninstalled during a lock. Your phone's Settings stay closed then too, except for Wi-Fi. While you're unlocked, you can switch this off or uninstall $APP at any time."
 
 /** In the version for Google Play: the choice to keep $APP from being uninstalled or switched off during a lock. */
 const val PROTECTION = "Uninstall protection"
-const val PROTECT = "We recommend turning this on. $APP then can't be uninstalled during a lock, and your phone's Settings stay closed. Without it, you could uninstall $APP or switch it off in the middle of a lock.\n\n" +
+const val PROTECT = "We recommend turning this on. $APP then can't be uninstalled during a lock, and your phone's Settings stay closed, except for Wi-Fi. Without it, you could uninstall $APP or switch it off in the middle of a lock.\n\n" +
     "It's your choice. While your phone is unlocked, you can turn it on or off in More Settings at any time."
 
 const val OFF_SWITCH = "Pick your off switch"

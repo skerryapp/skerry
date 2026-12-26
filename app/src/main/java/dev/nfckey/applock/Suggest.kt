@@ -195,6 +195,11 @@ class AppKinds(context: Context) {
     /** Quick tools you may need at any moment: the camera, for a photo that can't wait, and translation. */
     fun tool(app: ApplicationInfo) = app.packageName in tools && !distracting(app)
 
+    private val writers = listOf("android.intent.action.CREATE_NOTE", "com.google.android.gms.actions.CREATE_NOTE").flatMap(::answering).toSet() + NOTES
+
+    /** For writing something down before it's gone. Chat and mail apps offer to take a note too, but aren't for that. */
+    fun notes(app: ApplicationInfo, label: String) = (app.packageName in writers || NOTE_WORDS.containsMatchIn(label)) && !distracting(app)
+
     /** Reaches you like the phone itself does: the texting app you use, which also gets login codes, and apps made for calling. Chat apps call too, but aren't for that. */
     fun calling(app: ApplicationInfo) = app.packageName == texts || app.packageName in CALLERS
 
@@ -255,6 +260,17 @@ class AppKinds(context: Context) {
         val MAKERS = listOf("com.samsung.", "com.sec.", "com.google.android.")
         val FINDERS = setOf("com.google.android.apps.adm", "com.samsung.android.fmm", "com.samsung.android.app.find")
         val TRANSLATORS = setOf("com.google.android.apps.translate", "com.deepl.mobiletranslator", "com.microsoft.translator", "com.naver.labs.translator", "ru.yandex.translate")
+        /**
+         * Samsung Notes, Google Keep, OneNote, Evernote, Notion, Obsidian, Joplin, Simplenote, Standard Notes, ColorNote, Zoho Notebook,
+         * Notesnook, UpNote, Nextcloud Notes, and free ones: Notally, Quillpad, Omni Notes, Fossify and Simple Notes.
+         */
+        val NOTES = setOf(
+            "com.samsung.android.app.notes", "com.google.android.keep", "com.microsoft.office.onenote", "com.evernote", "notion.id", "md.obsidian",
+            "net.cozic.joplin", "com.automattic.simplenote", "com.standardnotes", "com.socialnmobile.dictapps.notepad.color.note", "com.zoho.notebook",
+            "com.streetwriters.notesnook", "com.getupnote.android", "it.niedermann.owncloud.notes", "com.omgodse.notally", "io.github.quillpad",
+            "it.feio.android.omninotes", "it.feio.android.omninotes.foss", "org.fossify.notes", "com.simplemobiletools.notes.pro",
+        )
+        val NOTE_WORDS = Regex("\\b(notes|notepad)\\b", RegexOption.IGNORE_CASE)
         val SPOKEN = listOf("podcast", "audiobook", "audio book", "hörbuch", "hörbücher", "audiolibro", "livres audio", "luisterboek")
         val TELLERS = listOf("Audible", "Libby", "LibriVox", "Libro.fm", "Storytel", "BookBeat", "Nextory", "Everand", "Pocket Casts", "AntennaPod", "Castbox", "Player FM", "Podbean", "Podkicker", "hoopla", "TuneIn")
         val TELLING = setOf("com.audible.application", "com.overdrive.mobile.android.libby", "grit.storytel.app", "com.bookbeat.android", "de.danoeh.antennapod", "au.com.shiftyjelly.pocketcasts", "fm.player",

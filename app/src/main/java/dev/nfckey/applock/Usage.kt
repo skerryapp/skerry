@@ -47,6 +47,28 @@ fun screenSpans(events: List<UseEvent>, now: Long): List<Span> {
     return spans
 }
 
+/** A stretch of being locked in one mode. [on] while it's still going. */
+data class ModeSpan(val mode: String, val span: Span, val on: Boolean = false)
+
+/** What the lines of [modeChange] add up to. */
+fun modeSpans(lines: List<String>, now: Long): List<ModeSpan> {
+    val changes = lines.mapNotNull { l -> l.substringBefore(',').toLongOrNull()?.let { it to l.substringAfter(',', "").split('\t').filter(String::isNotEmpty) } }
+    return changes.flatMapIndexed { i, (start, modes) ->
+        // The same mode may go on after another one joined or left.
+        modes.filter { i == 0 || it !in changes[i - 1].second }.map { mode ->
+            val end = changes.drop(i + 1).firstOrNull { mode !in it.second }?.first
+            ModeSpan(mode, Span(start, end ?: now), end == null)
+        }
+    }.filter { it.span.end > it.span.start }
+}
+
+/** How long and when the phone was locked in [mode] during a day. */
+class ModeTime(val mode: String, val times: List<ModeSpan>) { val total = times.sumOf { it.span.end - it.span.start } }
+
+/** The modes used within [day], the longest first. Less than a minute doesn't count: that is a lock ended at once. */
+fun modeTimes(all: List<ModeSpan>, day: Span) = all.mapNotNull { m -> m.span.cut(day)?.let { m.copy(span = it, on = m.on && it.end == m.span.end) } }
+    .filter { it.span.end - it.span.start >= 60_000 }.groupBy { it.mode }.map { (mode, times) -> ModeTime(mode, times) }.sortedByDescending { it.total }
+
 /** Time spent in one app during a day, and how much of it while locked. */
 data class AppTime(val pkg: String, val total: Long, val locked: Long)
 
@@ -81,7 +103,10 @@ fun average(days: List<Day>, today: LocalDate, firstDay: LocalDate): Average {
     )
 }
 
-class UsageReport(private val days: Map<LocalDate, Day>, val today: LocalDate, val firstDay: LocalDate) {
+/** Modes are only known from [modesFrom] on. */
+class UsageReport(private val days: Map<LocalDate, Day>, val today: LocalDate, val firstDay: LocalDate, private val modes: List<ModeSpan>, val modesFrom: Long) {
+    fun modes(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()) = modeTimes(modes, date.span(zone))
+
     fun day(date: LocalDate) = days[date] ?: Day(date, 0, null, null)
     fun week(monday: LocalDate) = (0L..6L).map { day(monday.plusDays(it)) }
     fun average(monday: LocalDate) = average(week(monday), today, firstDay)
@@ -90,6 +115,8 @@ class UsageReport(private val days: Map<LocalDate, Day>, val today: LocalDate, v
 /** Android forgets app use after a few days, so each finished day's totals, also for each app, are written down here, on this phone only. */
 object Usage {
     const val HISTORY = "history.csv"
+    /** See [modeChange]. */
+    const val MODES = "modes.csv"
     private const val DAYS = "screentime.csv"
     /**
      * "date,app,milliseconds,of which locked,hour", with a line for each hour in which the app was used. Up to 0.20 there
@@ -146,7 +173,19 @@ object Usage {
         val first = (locks.map { it.start.toDate(zone) } + saved.keys + today).min()
         val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= today }
             .associateWith { d -> Day(d, locks.within(d.span(zone)), saved[d]?.first, saved[d]?.second) }
-        return UsageReport(days, today, first)
+        val modes = lines(context, MODES)
+        return UsageReport(days, today, first, modeSpans(modes, SteadyClock.now()), modes.firstOrNull()?.substringBefore(',')?.toLongOrNull() ?: now)
+    }
+
+    /** How long each of [apps] was open today, for [Limits]. */
+    fun today(context: Context, apps: List<String>): Map<String, Long> {
+        if (apps.isEmpty() || !allowed(context)) return emptyMap()
+        val now = System.currentTimeMillis()
+        // Android moves its records along when the phone's clock is changed, so today moves along too.
+        val off = now - SteadyClock.now()
+        val day = SteadyClock.now().toDate(Repo.zone()).span(Repo.zone()).let { Span(it.start + off, it.end + off) }
+        val events = events(context, day.start - 6 * 3_600_000, now)
+        return apps.associateWith { pkg -> screenSpans(events.filter { it.pkg == pkg || it.kind == UseEvent.Kind.SCREEN_OFF }, now).sumOf { overlap(it, day) } }
     }
 
     private fun lines(context: Context, name: String) = File(context.filesDir, name).let { if (it.exists()) it.readLines() else emptyList() }

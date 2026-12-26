@@ -120,6 +120,18 @@ class AppKindsTest {
         assertFalse(kinds.tool(app("some.friends", ApplicationInfo.CATEGORY_SOCIAL))); assertFalse(kinds.tool(app("some.notes")))
     }
 
+    @Test fun `notes apps are suggested for always on, but no chat that also takes notes`() {
+        shadowOf(context.packageManager).run {
+            for (pkg in listOf("some.pad", "some.friends")) {
+                val page = ComponentName(pkg, "$pkg.New"); addActivityIfNotPresent(page)
+                addIntentFilterForActivity(page, IntentFilter("com.google.android.gms.actions.CREATE_NOTE").apply { addCategory(Intent.CATEGORY_DEFAULT) })
+            }
+        }
+        val kinds = AppKinds(context)
+        for ((pkg, label) in listOf("com.samsung.android.app.notes" to "Samsung Notes", "com.google.android.keep" to "Keep", "some.pad" to "Pad", "other.pad" to "My Notepad")) assertTrue(label, kinds.notes(app(pkg), label))
+        assertFalse(kinds.notes(app("some.friends", ApplicationInfo.CATEGORY_SOCIAL), "Friends")); assertFalse(kinds.notes(app("some.piano"), "Footnotes"))
+    }
+
     @Test fun `apps that only sync contacts and calendars are system apps`() {
         assertTrue(AppKinds(context).system(app("at.bitfire.davdroid"))); assertFalse(AppKinds(context).system(app("com.whatsapp")))
     }

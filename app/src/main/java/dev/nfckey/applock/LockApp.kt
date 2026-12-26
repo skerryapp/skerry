@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.telecom.TelecomManager
@@ -62,6 +63,11 @@ object Repo {
             // Whatever an update changed is saved at once: later on, more apps may be installed.
             State.fromJson(saved).openLists(::apps).also { s -> s.toJson().let { if (it != saved) prefs.edit(commit = true) { putString("state", it) } } }
         } ?: State(drivingOffUntil = FOREVER) // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
+        // Up to 0.27 the modes weren't written down, so this is where counting them starts.
+        File(app.filesDir, Usage.MODES).let { file ->
+            val line = modeLine(flow.value, SteadyClock.now())
+            if (!file.exists() || file.readLines().lastOrNull()?.substringAfter(',') != line.substringAfter(',')) file.appendText("$line\n")
+        }
         fillBuiltIn()
         tick()
         showLook()
@@ -210,13 +216,14 @@ object Repo {
     fun update(change: (State) -> State) {
         val now = SteadyClock.now()
         val zone = zone()
-        val next = change(flow.value.reconcile(now, zone)).reconcile(now, zone).track(ZoneId.systemDefault().id, ::apps)
+        val next = change(flow.value.reconcile(now, zone)).reconcile(now, zone).limitsDue(now, zone).track(ZoneId.systemDefault().id, ::apps)
         if (next == flow.value) return
         prefs.edit(commit = true) { putString("state", next.toJson()) }
         val justLocked = next.locked && !flow.value.locked
         val lockChanged = next.reasons != flow.value.reasons
         val tileChanged = next.locked != flow.value.locked || next.modes != flow.value.modes || next.schedules != flow.value.schedules
         endedSession(flow.value, next, now)?.let { File(app.filesDir, Usage.HISTORY).appendText("$it\n") }
+        modeChange(flow.value, next, now)?.let { File(app.filesDir, Usage.MODES).appendText("$it\n") }
         flow.value = next
         showLook()
         Gray.set(app, next.grayNow)
@@ -262,6 +269,14 @@ object Repo {
         lateinit var result: Tap
         update { s -> step(s).also { result = it.second }.first }
         return result
+    }
+
+    /** Gives [pkg] more time today. False if that isn't one of your keys. */
+    @Synchronized
+    fun moreTime(keyId: String?, pkg: String): Boolean {
+        if (flow.value.keys.none { it.id == keyId }) return false
+        update { it.moreTime(keyId, pkg, SteadyClock.now()) }
+        return true
     }
 
     fun month(): String = YearMonth.from(Instant.ofEpochMilli(SteadyClock.now()).atZone(zone())).toString()
@@ -324,7 +339,7 @@ object Repo {
     /** Android names a floating video's window after its app, but doesn't say which app it is. If unsure, leave it be. */
     fun blocksNamed(name: String?): Boolean {
         val pm = app.packageManager
-        return !name.isNullOrBlank() && apps().any { blocks(it) && runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() == name }
+        return !name.isNullOrBlank() && apps().any { (blocks(it) || Limits.over(it)) && runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() == name }
     }
 
     private fun isApp(pkg: String) = app.packageManager.getLaunchIntentForPackage(pkg) != null
@@ -334,9 +349,18 @@ object Repo {
 
     fun phoneApp(): String? = app.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
 
-    /** What the island home screen offers: the apps you ticked, and the phone so that a call is one tap away. */
+    /** The phone's camera, if it may be opened now, whether the mode allows it or it's in Always On. */
+    fun cameraApp(): String? = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).let { photo ->
+        val pm = app.packageManager
+        // An app that also takes pictures, such as a chat app, isn't the camera. The one you chose for it is, or the one that came with the phone.
+        val cameras = pm.queryIntentActivities(photo, 0).map { it.activityInfo }
+        val chosen = pm.resolveActivity(photo, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        (cameras.filter { it.packageName == chosen } + cameras.filter { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }).map { it.packageName }.find { isApp(it) && !blocks(it) }
+    }
+
+    /** What the island home screen offers: the apps you ticked, and the phone and camera so that a call or a photo is one tap away. */
     fun openApps(): List<String> {
-        return (flow.value.open + listOfNotNull(phoneApp())).distinct().filter { isApp(it) && !blocks(it) }
+        return (flow.value.open + listOfNotNull(phoneApp(), cameraApp())).distinct().filter { isApp(it) && !blocks(it) }
     }
 
     /** What else can be opened: your Always On apps, the clock and this app. The island keeps them behind one line, so they don't crowd the ones you ticked. */

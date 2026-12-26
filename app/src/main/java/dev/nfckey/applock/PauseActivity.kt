@@ -48,7 +48,7 @@ object Breather {
     fun visiting(pkg: String, now: Long) = seen[pkg]?.let { now - it < VISIT } == true
 
     /** A call through an app like WhatsApp, ringing or going on, must never have to wait. */
-    private fun inCall(context: Context) = context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
+    fun inCall(context: Context) = context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
 }
 
 /** A quiet moment before an app opens. Then it's up to you: unlocked time is your own. */

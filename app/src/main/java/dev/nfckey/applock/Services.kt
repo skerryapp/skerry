@@ -65,10 +65,10 @@ class BlockerService : AccessibilityService() {
      * floating video. This asks each window only which app it belongs to, never what is in it.
      */
     private fun clearOthers() {
-        if (!Repo.state.value.locked) return
+        if (!Repo.state.value.run { locked || limits.isNotEmpty() }) return
         val apps = runCatching { windows }.getOrNull().orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         apps.filter { it.isInPictureInPictureMode && Repo.blocksNamed(it.title?.toString()) }.forEach { it.root?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
-        val beside = apps.filter { !it.isInPictureInPictureMode }.mapNotNull { it.root?.packageName?.toString() }.find { it != front?.packageName && Repo.blocks(it) } ?: return
+        val beside = apps.filter { !it.isInPictureInPictureMode }.mapNotNull { it.root?.packageName?.toString() }.find { it != front?.packageName && (Repo.blocks(it) || Limits.over(it)) } ?: return
         performGlobalAction(GLOBAL_ACTION_HOME) // Ends split screen, which would otherwise keep the app next to the cover.
         handler.postDelayed({ Cover.show(this, beside) }, 500)
     }

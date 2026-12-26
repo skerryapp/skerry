@@ -85,7 +85,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="skerryapp.github.io" android:pathPrefix="/fdroid/together" />
-                <data android:pathPrefix="/skerry/together" />
+                <data android:pathPrefix="/fdroid/play/together" />
             </intent-filter>
             <!-- Blank tags, or any tag no other app claims. -->
             <intent-filter>

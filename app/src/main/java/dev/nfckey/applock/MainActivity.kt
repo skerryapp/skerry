@@ -26,7 +26,7 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.concurrent.thread
 
-enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, QR, SCAN, FIND_TAG }
+enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, QR, SCAN, FIND_TAG }
 
 /** The pages that only tell you something, so they stay open while locked. */
 val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY)
@@ -117,13 +117,13 @@ class MainActivity : NfcActivity() {
         savedInstanceState?.getString("screen")?.let { saved -> READING.plus(Screen.MORE).find { it.name == saved } }?.let { screen = it }
         setContent { LockTheme { LockUi(this) } }
         lifecycleScope.launch { closePrintOnLock() }
-        if (savedInstanceState == null && !openedByTile(intent) && !openedByInvite(intent) && !askedToPick(intent)) readFrom(intent)
+        if (savedInstanceState == null && !askedForMore(intent) && !openedByTile(intent) && !openedByInvite(intent) && !askedToPick(intent)) readFrom(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!openedByTile(intent) && !openedByInvite(intent) && !askedToPick(intent)) readFrom(intent)
+        if (!askedForMore(intent) && !openedByTile(intent) && !openedByInvite(intent) && !askedToPick(intent)) readFrom(intent)
     }
 
     override fun onResume() {
@@ -143,6 +143,19 @@ class MainActivity : NfcActivity() {
         justUnlocked = false
     }
 
+    /** The app with a [Limit] that a scanned code gives more time. */
+    private var moreFor: String? = null
+
+    private fun askedForMore(intent: Intent): Boolean {
+        val app = intent.getStringExtra(MORE) ?: return false
+        setIntent(Intent(Intent.ACTION_MAIN))
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
+        screen = Screen.HOME
+        scan()
+        moreFor = app
+        return true
+    }
+
     private fun askedToPick(intent: Intent): Boolean {
         if (!intent.hasExtra(PICK)) return false
         setIntent(Intent(Intent.ACTION_MAIN))
@@ -155,6 +168,9 @@ class MainActivity : NfcActivity() {
 
     companion object {
         private const val PICK = "pick"
+        private const val MORE = "more"
+        /** Opens the camera, to give [app] more time with a printed code. */
+        fun scanFor(from: android.content.Context, app: String): Intent = open(from, false).putExtra(MORE, app)
         fun open(from: android.content.Context, pick: Boolean): Intent =
             Intent(from, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { if (pick) putExtra(PICK, true) }
     }
@@ -253,6 +269,7 @@ class MainActivity : NfcActivity() {
     fun codeKey(text: String) = Key(QrCode.keyId(text), Repo.codeName, QrCode.DETAILS)
 
     fun scan() {
+        moreFor = null
         scanFrom = if (screen == Screen.QR) Screen.QR else Screen.HOME
         message = null
         cameraDenied = false
@@ -271,7 +288,12 @@ class MainActivity : NfcActivity() {
             addKey(codeKey(text))
         } else if (text == Repo.newCode) message = "That code isn't finished yet, so it doesn't lock or unlock anything."
         else if (Repo.state.value.keys.none { it.id == id }) message = "That code isn't one of yours."
-        else { message = null; screen = Screen.HOME; onTag(ScannedTag(id, QrCode.DETAILS)) }
+        else if (moreFor != null) moreFor?.let { app ->
+            screen = Screen.HOME
+            message = null
+            buzz(Repo.moreTime(id, app))
+            packageManager.getLaunchIntentForPackage(app)?.let(::startActivity)
+        } else { message = null; screen = Screen.HOME; onTag(ScannedTag(id, QrCode.DETAILS)) }
     }
 
     /** Asks for the tag twice, to prove it looks the same each time before trusting it to unlock. */
@@ -489,6 +511,8 @@ class MainActivity : NfcActivity() {
         message = "App blocking is off, so nothing is blocked. You can turn it on whenever you like."
     }
     fun openNotifications() = startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    /** Also during a lock: see [Cover.isSettings]. */
+    fun openWifi() = startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
     fun openNfc() = startActivity(Intent(Settings.Panel.ACTION_NFC))
     fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 

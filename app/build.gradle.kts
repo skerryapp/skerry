@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.skerryapp.skerry"
         minSdk = 31
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.27"
+        versionCode = 31
+        versionName = "0.28"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"$appName\"")
         buildConfigField("boolean", "PLAY", "$play")

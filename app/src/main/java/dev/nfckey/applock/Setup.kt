@@ -9,7 +9,7 @@ import androidx.compose.runtime.*
 import org.json.JSONObject
 
 /** What moves to a new phone: your keys, modes, schedules and devices. Not the lock itself, nor the emergency unlocks already used. */
-private val MOVES = listOf("modes", "selected", "schedules", "cars", "keys", "alwaysOn", "islandHome", "driving", "drivingOffUntil", "drivingFilled", "listening", "listeningFilled", "pauseApps", "toDo", "gray")
+private val MOVES = listOf("modes", "selected", "schedules", "cars", "keys", "alwaysOn", "islandHome", "driving", "drivingOffUntil", "drivingFilled", "listening", "listeningFilled", "pauseApps", "toDo", "gray", "limits")
 private const val MARK = "skerrySetup"
 
 fun State.setupFile(): String = JSONObject(toJson()).let { all ->

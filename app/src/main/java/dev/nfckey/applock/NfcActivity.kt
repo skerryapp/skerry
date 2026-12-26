@@ -86,6 +86,8 @@ abstract class NfcActivity : ComponentActivity() {
         return Repo.tap(tag.keyId).also { if (it != Tap.LOCKED || this !is MainActivity) buzz(it in setOf(Tap.LOCKED, Tap.UNLOCKED, Tap.PICK_MODE)) }
     }
 
+    protected fun repeats(tag: ScannedTag) = taps.isRepeat(tag.keyId, SystemClock.elapsedRealtime())
+
     protected fun markSeen(tag: ScannedTag) { taps.isRepeat(tag.keyId, SystemClock.elapsedRealtime()) }
 
     protected fun buzz(ok: Boolean) {

@@ -10,10 +10,10 @@ private const val APP = BuildConfig.APP_NAME
 /** The web page says the same, word for word: change both together, and the date with them. */
 val PRIVACY = listOf(
     "" to "$APP is an app that blocks other apps on your phone while your phone is locked with it. It collects no data. It has no accounts, no ads and no trackers, and it doesn't have permission to use the internet.",
-    "What stays on your phone" to "• Your setup: your modes, their times, outings you plan, the apps you choose, and any things to do you write down.\n" +
+    "What stays on your phone" to "• Your setup: your modes, their times, outings you plan, the apps you choose, any things to do you write down, and any daily time limits.\n" +
         "• Your tags and QR codes, so that $APP recognizes them.\n" +
         "• The car, headphones and speakers you pick.\n" +
-        "• When your phone was locked, for the Activity tab.\n" +
+        "• When your phone was locked, and in which mode, for the Activity tab.\n" +
         "• If you turn on usage access: which apps you use, how long, at what hour, and whether your phone was locked.\n" +
         "• If you turn on notification access: how many notifications were hidden, for each app.\n" +
         "• During a lock: which apps are installed, so that new ones stay blocked. That list goes when the lock ends. Otherwise $APP only reads it to show you your apps.\n\n" +

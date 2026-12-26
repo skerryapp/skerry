@@ -49,7 +49,7 @@ fun readApps(context: Context, skip: Set<String>): List<Entry> {
         .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }.filter { it.packageName !in skip }
         .map { app ->
             val label = app.loadLabel(pm).toString()
-            Entry(app.packageName, label, app.loadIcon(pm).toBitmap(96, 96).asImageBitmap(), kinds.system(app), kinds.forDriving(app), kinds.background(app, label) || kinds.tool(app) || kinds.calling(app), kinds.audio(app), kinds.spoken(app, label), kinds.headphones(app, label) || kinds.alsoPlays(app), kinds.outdoors(app, label), kinds.trail(app, label))
+            Entry(app.packageName, label, app.loadIcon(pm).toBitmap(96, 96).asImageBitmap(), kinds.system(app), kinds.forDriving(app), kinds.background(app, label) || kinds.tool(app) || kinds.notes(app, label) || kinds.calling(app), kinds.audio(app), kinds.spoken(app, label), kinds.headphones(app, label) || kinds.alsoPlays(app), kinds.outdoors(app, label), kinds.trail(app, label))
         }
 }
 
@@ -83,7 +83,7 @@ fun AlwaysOn(state: State) {
         item {
             Text("Always On", Modifier.padding(top = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "For apps that must keep working, like your child's school, your bank, a smoke alarm, a password manager or your texting app, and quick tools you may need at any moment, like the camera. They're never blocked, and their notifications never hidden, whatever locks your phone.\n\n$CALLS $OTHER_CALLS\n\n" +
+                "For apps that must keep working, like your child's school, your bank, a smoke alarm, a password manager or your texting app, and quick tools you may need at any moment, like the camera or your notes. They're never blocked, and their notifications never hidden, whatever locks your phone.\n\n$CALLS $OTHER_CALLS\n\n" +
                     "For each mode you set up, such as Work or Sleep, you can allow more apps, like Maps.", color = Muted,
             )
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)

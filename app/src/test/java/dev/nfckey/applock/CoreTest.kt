@@ -58,6 +58,53 @@ class CoreTest {
         assertNull(endedSession(base, base.lock(5), 9)); assertNull(endedSession(timed, timed, 9))
     }
 
+    @Test fun `time in each mode adds up, also over midnight and when modes overlap`() {
+        fun span(mode: String, from: Long, to: Long, on: Boolean = false) = ModeSpan(mode, Span(from, to), on)
+        // Counting starts unlocked, then Work, Work with Hideaway, Work again, nothing, Hideaway still on.
+        val all = modeSpans(listOf("0,", "100000,Work", "200000,Hideaway\tWork", "400000,Work", "500000,", "600000,Hideaway", "broken"), 900_000)
+        assertEquals(listOf(span("Work", 100_000, 500_000), span("Hideaway", 200_000, 400_000), span("Hideaway", 600_000, 900_000, true)), all)
+        val first = modeTimes(all, Span(0, 700_000))
+        assertEquals(listOf("Work" to 400_000L, "Hideaway" to 300_000L), first.map { it.mode to it.total })
+        assertFalse("it went on after that day", first[1].times.last().on)
+        assertTrue("less than a minute doesn't count", modeTimes(all, Span(0, 150_000)).isEmpty())
+        assertEquals("midnight to ${clock(400_000L)}", timesLabel(span("Work", 0, 400_000), Span(0, 700_000)))
+    }
+
+    @Test fun `a mode change is written down once, at the time the lock was due to end`() {
+        val asleep = base.copy(reasons = listOf(Reason("schedule:s:1", "", 50, FIRST_MODE)), lockedAt = 10)
+        val name = asleep.mode(FIRST_MODE).name
+        assertEquals("7,$name", modeChange(base, base.lock(7), 7)); assertEquals("50,", modeChange(asleep, base, 99)); assertEquals("30,", modeChange(asleep, base, 30))
+        assertNull(modeChange(asleep, asleep, 99)); assertNull(modeChange(base, base, 99))
+    }
+
+    @Test fun `a daily limit gets stricter at once and looser tomorrow`() {
+        val now = at("2027-01-14T21:00"); val later = at("2027-01-15T00:00"); val minute = 60_000L
+        val key = base.keys.first().id
+        val s = base.setLimit("fun", 30, now, utc)
+        assertFalse(s.usedUp("fun", 29 * minute, now)); assertTrue(s.usedUp("fun", 30 * minute, now)); assertFalse(s.usedUp("other", 900 * minute, now))
+        assertEquals(10, s.setLimit("fun", 10, now, utc).limitFor("fun", now))
+        for ((new, label) in listOf(60 to "30 min a day, 1 h from tomorrow", 0 to "30 min a day, none from tomorrow")) s.setLimit("fun", new, now, utc).let {
+            assertEquals(30, it.limitFor("fun", now)); assertEquals(new, it.limitFor("fun", later)); assertEquals(label, it.limits.single().label())
+            assertEquals(new, it.limitsDue(later, utc).limits.singleOrNull()?.minutes ?: 0)
+            assertEquals("choosing today's time again calls it off", s, it.setLimit("fun", 30, now, utc)); assertEquals(it, State.fromJson(it.toJson()))
+        }
+        assertEquals("Always On is no way out either", 30, s.setAlwaysOn("fun", true).limitsDue(now, utc).limitFor("fun", now))
+        assertEquals(emptyList<Limit>(), s.setAlwaysOn("fun", true).limitsDue(now, utc).limitsDue(later, utc).limits)
+        // More time needs a key, and is over after 15 minutes.
+        assertTrue(s.moreTime("not mine", "fun", now).usedUp("fun", 30 * minute, now))
+        s.moreTime(key, "fun", now).let { assertFalse(it.usedUp("fun", 40 * minute, now + 14 * minute)); assertTrue(it.usedUp("fun", 45 * minute, now + 15 * minute)); assertEquals(it, State.fromJson(it.toJson())) }
+        s.liftLimits("2027-01", now, utc).let { assertEquals(0, it.limitFor("fun", now)); assertEquals(30, it.limitFor("fun", later)); assertEquals(4, it.emergencyLeft("2027-01")) }
+        // Never without a key, and never in the car.
+        val open = s.copy(keys = emptyList()); assertEquals(0, open.limitFor("fun", now)); assertEquals(emptyList<Limit>(), open.setLimit("fun", 0, now, utc).limits)
+        assertEquals(0, s.copy(reasons = listOf(Reason(DRIVING_REASON, "Car", null, DRIVING))).limitFor("fun", now))
+    }
+
+    @Test fun `only the Wi-Fi pages of Settings stay open`() {
+        fun covered(page: String) = Cover.isSettings(android.content.ComponentName("com.android.settings", "com.android.settings.$page"))
+        for (page in listOf("Settings\$WifiSettingsActivity", "wifi.WifiPickerActivity", "wifi.WifiDialogActivity", "Settings\$NetworkProviderSettingsActivity", "panel.SettingsPanelActivity")) assertFalse(page, covered(page))
+        for (page in listOf("Settings", "homepage.SettingsHomepageActivity", "SubSettings", "Settings\$AccessibilitySettingsActivity", "applications.InstalledAppDetails", "DeviceAdminAdd")) assertTrue(page, covered(page))
+    }
+
     private val utc = ZoneId.of("UTC")
     private fun at(s: String) = LocalDateTime.parse(s).toInstant(ZoneOffset.UTC).toEpochMilli()
     private val mwf = Schedule("s", setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY), 540, 1020)

@@ -107,7 +107,8 @@ private fun Island(note: String?, state: State, open: Group?, onGroup: (Group?) 
     // Read again at every change, as the car, headphones or another mode can come while this is open.
     val apps by produceState(emptyList<Pair<String, String>>(), state) { value = withContext(Dispatchers.IO) { named(Repo.openApps()) } }
     val always by produceState(emptyList<Pair<String, String>>(), state) { value = withContext(Dispatchers.IO) { named(Repo.alwaysOnApps()) } }
-    val phone = remember { Repo.phoneApp() }
+    // These two stay in sight, however many apps there are.
+    val pinned = remember(state) { setOf(Repo.phoneApp(), Repo.cameraApp()) }
     // How tall the top part is, once it has been drawn: the line about the lock can take two lines.
     var top by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -141,10 +142,10 @@ private fun Island(note: String?, state: State, open: Group?, onGroup: (Group?) 
                     Spacer(Modifier.height(32.dp))
                 }
             }
-            if (top > 0) items(if (many) apps.filter { it.first == phone } else apps, key = { it.first }) { (pkg, label) ->
+            if (top > 0) items(if (many) apps.filter { it.first in pinned } else apps, key = { it.first }) { (pkg, label) ->
                 Text(label, Modifier.fillMaxWidth().clickable { onOpen(pkg) }.padding(vertical = 14.dp), style = MaterialTheme.typography.titleLarge)
             }
-            if (many) group(Group.ALLOWED, state.appsLabel, apps.filter { it.first != phone })
+            if (many) group(Group.ALLOWED, state.appsLabel, apps.filter { it.first !in pinned })
             if (top > 0 && always.isNotEmpty()) group(Group.ALWAYS, "Always On", always)
         }
     }

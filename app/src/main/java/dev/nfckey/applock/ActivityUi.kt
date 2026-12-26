@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -64,7 +66,8 @@ fun ActivityTab(a: MainActivity, state: State) {
                 Bars(w.format("d\nMMM"), "Week of ${w.format("d MMM")}", avg.locked, avg.screen)
             }
             Text("Average per day, last $WEEKS weeks", color = Muted)
-            Chart(bars, bars.lastIndex)
+            var picked by remember { mutableIntStateOf(bars.lastIndex) }
+            Chart(bars, picked) { picked = it }
         } else {
             val monday = thisWeek.minusWeeks(weeksBack)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -75,6 +78,7 @@ fun ActivityTab(a: MainActivity, state: State) {
             Summary(r.average(monday), r.average(monday.minusWeeks(1)))
             val days = r.week(monday)
             key(monday) {
+                var picked by remember { mutableIntStateOf(days.indexOfFirst { it.date == r.today }.coerceAtLeast(0)) }
                 Chart(days.map { d ->
                     val past = d.date <= r.today && d.date >= r.firstDay
                     Bars(
@@ -82,12 +86,49 @@ fun ActivityTab(a: MainActivity, state: State) {
                         d.locked.takeIf { past }, d.screen,
                         d.screenLocked?.takeIf { d.locked > 0 }?.let { "While locked, you used allowed apps for ${duration(it)}." },
                     )
-                }, days.indexOfFirst { it.date == r.today }.coerceAtLeast(0))
+                }, picked) { picked = it }
+                if (days[picked].date <= r.today) ModeTimes(r, days[picked].date)
             }
         }
         Text("Screen time is time with any app open, not counting your home screen or ${BuildConfig.APP_NAME}. Averages use finished days only.", color = Muted, style = MaterialTheme.typography.bodySmall)
         Text("Your activity is private and stays on this phone. It's only there to show you if ${BuildConfig.APP_NAME} is making a difference.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/** Which modes locked the phone on [date], and when. Only what has been, so nothing here gives away a surprise lock to come. */
+@Composable
+private fun ModeTimes(r: UsageReport, date: LocalDate) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp), Arrangement.spacedBy(4.dp),
+) {
+    val zone = ZoneId.systemDefault()
+    val since = r.modesFrom.toDate(zone)
+    val modes = r.modes(date)
+    var open by remember(date) { mutableStateOf<String?>(null) }
+    Text("Time in each mode", Modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold)
+    if (modes.isNotEmpty()) Text("Tap a mode to see when.", color = Muted, style = MaterialTheme.typography.bodySmall)
+    else if (date >= since) Text("No locks.", color = Muted)
+    modes.forEach { m ->
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (open == m.mode) "Close" else "Show when") { open = m.mode.takeIf { open != it } }.heightIn(min = 48.dp).padding(vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m.mode, Modifier.weight(1f))
+                Text(duration(m.total), color = Accent)
+                Text(if (open == m.mode) "−" else "+", Modifier.width(28.dp), color = Muted, textAlign = TextAlign.End)
+            }
+            if (open == m.mode) m.times.forEach { t ->
+                Row(Modifier.padding(top = 6.dp)) {
+                    Text(timesLabel(t, date.span(zone)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    Text(duration(t.span.end - t.span.start), Modifier.padding(end = 28.dp), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+    if (date < since || date == since && r.firstDay < since) Text("Counted from ${since.format("d MMMM")} at ${clock(r.modesFrom)}, when ${BuildConfig.APP_NAME} started keeping this.", color = Muted, style = MaterialTheme.typography.bodySmall)
+}
+
+/** "22:00 to midnight", or "Since 9:00" for the lock that is on now. */
+fun timesLabel(t: ModeSpan, day: Span): String {
+    fun at(time: Long) = if (time == day.start || time == day.end) "midnight" else clock(time)
+    return if (t.on) "Since ${at(t.span.start)}, still on" else "${at(t.span.start)} to ${at(t.span.end)}"
 }
 
 @Composable
@@ -113,8 +154,7 @@ private fun Tile(label: String, value: Long?, before: Long?, modifier: Modifier)
 
 /** Two bars per column on one scale. Tapping a column spells out its values. */
 @Composable
-private fun Chart(bars: List<Bars>, first: Int) {
-    var picked by remember { mutableIntStateOf(first) }
+private fun Chart(bars: List<Bars>, picked: Int, onPick: (Int) -> Unit) {
     val top = bars.maxOf { maxOf(it.locked ?: 0, it.screen ?: 0) }
     val step = listOf(1, 2, 4, 6, 8).first { top <= it * 3 * HOUR || it == 8 } // three gridlines, up to 24 hours
     val scale = step * 3 * HOUR
@@ -128,7 +168,7 @@ private fun Chart(bars: List<Bars>, first: Int) {
                     bars.forEachIndexed { i, b ->
                         Column(
                             Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (i == picked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent)
-                                .clickable { picked = i }.semantics { contentDescription = "${b.title}. ${describe(b)}" },
+                                .clickable { onPick(i) }.semantics { contentDescription = "${b.title}. ${describe(b)}" },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Row(Modifier.height(height), Arrangement.spacedBy(2.dp), Alignment.Bottom) { Bar(b.locked, scale, LockedBar); Bar(b.screen, scale, ScreenBar) }

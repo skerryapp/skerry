@@ -106,7 +106,7 @@ fun LockUi(a: MainActivity) {
             Screen.MOVE, Screen.APP_LIST -> Screen.MORE
             Screen.KEYS -> if (!state.noMode) Screen.MORE else Screen.HOME // During setup the next step is on the Lock tab.
             Screen.BACKUP, Screen.LABS -> Screen.MORE
-            Screen.PAUSE_APPS -> Screen.LABS
+            Screen.PAUSE_APPS, Screen.LIMITS -> Screen.LABS
             Screen.QR -> a.codeFrom
             Screen.SCAN -> a.scanFrom
             else -> Screen.HOME
@@ -165,6 +165,7 @@ fun LockUi(a: MainActivity) {
                 Screen.MOVE -> MoveScreen(a)
                 Screen.LABS -> LabsScreen(a, state)
                 Screen.PAUSE_APPS -> PauseApps(state)
+                Screen.LIMITS -> LimitsPage(a, state)
                 Screen.QR -> QrPage(a, state)
                 Screen.SCAN -> Scan(a)
                 Screen.APP_LIST -> AppListScreen(a)
@@ -303,7 +304,10 @@ private fun Home(a: MainActivity, state: State) {
         }
 
         // No way around the lock, so it can be changed at any time.
-        if (state.locked) AppearanceRow()
+        if (state.locked) {
+            Row2(JOIN_WIFI, "", "Opens your phone's Wi-Fi page", onClick = a::openWifi)
+            AppearanceRow()
+        }
         if (!state.locked) {
             Row2("Modes", if (state.noMode) "Add" else "${state.modes.size}", "Which apps to allow, and when") { a.message = null; a.screen = Screen.MODES }
             Row2("Driving", drivingLabel(state), "Locks by itself in the car") { a.message = null; a.screen = Screen.DRIVING }
@@ -313,6 +317,8 @@ private fun Home(a: MainActivity, state: State) {
         }
     }
 }
+
+const val JOIN_WIFI = "Join a Wi-Fi network"
 
 /** Such as "unlocks in 11 h 59 min, at 3:20 AM". */
 @Composable
@@ -378,7 +384,10 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
 ) {
     Text("More Settings", style = MaterialTheme.typography.headlineSmall)
     a.message?.let { Text(it, color = Accent) }
-    Row2("Labs", "", "Optional extras, all off at first.") { a.message = null; a.screen = Screen.LABS }
+    Heading("Tags and look")
+    Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "And QR codes, to lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
+    Row2("Quick Settings button", if (remember(a.refresh) { Repo.tileAdded }) "On" else "Add", "Lock from the panel you swipe down.") { a.addTile() }
+    AppearanceRow()
     Heading("While you're locked")
     SwitchRow(
         ISLAND, "Turn your home screen into a peaceful island. While you're locked, it shows only the time and the apps you allow.", state.islandHome,
@@ -386,7 +395,7 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
     if (BuildConfig.PLAY) {
         var on by remember(a.refresh) { mutableStateOf(Repo.adminOn()) }
         // Turning it on is up to Android, which asks first.
-        SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
+        SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
     }
     var askQuiet by remember { mutableStateOf(false) }
     Row2("Hide notifications", if (remember(a.refresh) { Repo.quietOn() }) "On" else "Off", "From blocked apps, while you're locked.") { if (Repo.quietOn()) a.openNotifications() else askQuiet = true }
@@ -398,14 +407,12 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
         dismissButton = { TextButton(onClick = { askQuiet = false }) { Text("Cancel") } },
     )
     Row2("Backup blocker", if (remember(a.refresh) { Backup.ready(a) }) "On" else "Off", "Keeps blocking if Android switches the main one off.") { a.message = null; a.screen = Screen.BACKUP }
-    Heading("Tags and look")
-    Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "And QR codes, to lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
-    Row2("Quick Settings button", if (remember(a.refresh) { Repo.tileAdded }) "On" else "Add", "Lock from the panel you swipe down.") { a.addTile() }
-    AppearanceRow()
     Heading("Setup and files")
     Row2("Setup, step by step", "", "Goes through whatever isn't switched on yet.") { a.message = null; Repo.guide(true); a.screen = Screen.HOME }
     Row2("Move to a new phone", "", "Copy your setup with a file.") { a.message = null; a.screen = Screen.MOVE }
     Row2("Save app list", "", "A file that shows how your apps are sorted and suggested.") { a.message = null; a.screen = Screen.APP_LIST }
+    Heading("Optional extras")
+    Row2("Labs", "", "New things to try, all off at first.") { a.message = null; a.screen = Screen.LABS }
 }
 
 @Composable

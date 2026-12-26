@@ -23,6 +23,7 @@ const val PAUSE = "Pause while unlocked"
 fun LabsScreen(a: MainActivity, state: State) = Page("Labs", "Optional extras, some of them new and still being tried out. All of them are off until you turn them on.") {
     a.message?.let { Text(it, color = Accent) }
     Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment, and things to do instead.") { a.message = null; a.screen = Screen.PAUSE_APPS }
+    Row2(LIMITS, if (state.limits.isEmpty()) "Off" else countLabel(state.limits.size), "A set time each day for an app.") { a.message = null; a.screen = Screen.LIMITS }
     if (Gray.possible) GrayRow(a, state)
 }
 

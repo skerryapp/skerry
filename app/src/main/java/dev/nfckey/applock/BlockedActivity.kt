@@ -18,6 +18,10 @@ class BlockedActivity : NfcActivity() {
     private var title by mutableStateOf("")
     private var unlocked by mutableStateOf(false)
     private var note by mutableStateOf<String?>(null)
+    private var name by mutableStateOf("")
+    /** The app that had its time for today, if that is what this is about. */
+    private var limited by mutableStateOf<String?>(null)
+    private var more by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,7 +30,7 @@ class BlockedActivity : NfcActivity() {
             LockTheme {
                 val state by Repo.state.collectAsState()
                 LaunchedEffect(state.locked) {
-                    if (state.locked) unlocked = false else if (!unlocked) finish()
+                    if (state.locked) unlocked = false else if (!unlocked && limited == null) finish()
                 }
                 BackHandler { goHome() }
                 Column(
@@ -37,6 +41,11 @@ class BlockedActivity : NfcActivity() {
                     val pause = state.pause
                     if (unlocked && pause != null) {
                         RelockChoice(state) { finish() }
+                        return@Column
+                    }
+                    limited?.let { app ->
+                        val scan = { startActivity(MainActivity.scanFor(this@BlockedActivity, app)); finish() }
+                        UsedUp(name, state.limits.find { it.app == app }?.minutes ?: 0, more, note, scan.takeIf { state.keys.any { it.printed } }, ::goHome, ::finish)
                         return@Column
                     }
                     Dial(locked = true)
@@ -60,21 +69,29 @@ class BlockedActivity : NfcActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!Repo.state.value.locked && !unlocked) finish()
+        if (limited.let { if (it == null) !Repo.state.value.locked && !unlocked else !more && !Limits.over(it) }) finish()
     }
 
     private fun show(intent: Intent) {
         note = null
         unlocked = false
         val pkg = intent.getStringExtra(PACKAGE)
-        val app = runCatching {
+        limited = pkg?.takeIf { intent.getBooleanExtra(LIMIT, false) }
+        more = false
+        name = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg!!, 0)).toString()
         }.getOrDefault("This app")
-        title = "$app is blocked"
+        title = "$name is blocked"
         if (pkg != null && Repo.isNew(pkg)) note = "It was installed after you locked your phone, so it stays blocked until this lock is over."
     }
 
     override fun onTag(tag: ScannedTag) {
+        limited?.let { app ->
+            if (more || repeats(tag)) return
+            more = Repo.moreTime(tag.keyId, app)
+            if (!more) note = "That tag isn't one of yours."
+            return buzz(more)
+        }
         when (toggle(tag)) {
             Tap.UNLOCKED -> unlocked = true
             Tap.LOCKED -> unlocked = false
@@ -90,5 +107,9 @@ class BlockedActivity : NfcActivity() {
         finish()
     }
 
-    companion object { const val PACKAGE = "package" }
+    companion object {
+        const val PACKAGE = "package"
+        /** It isn't the lock that blocks the app, but its [Limit]. */
+        const val LIMIT = "limit"
+    }
 }
