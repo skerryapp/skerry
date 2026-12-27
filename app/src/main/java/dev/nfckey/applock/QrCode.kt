@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
@@ -57,21 +59,57 @@ object QrCode {
         QRCodeReader().decode(picture, mapOf(DecodeHintType.TRY_HARDER to true)).text
     }.getOrNull()
 
-    /** The code with its caption, [size] wide with its white border. Always black on white, or it can't be read. */
+    /**
+     * A card in the app's colors, [size] wide: the name, the code, how to use it, and the phone standing in the sea. The code has
+     * nothing inside it and stays dark on white with a wide white border, or cameras have trouble with it. The same in dark mode, as it's for paper.
+     */
     fun draw(canvas: Canvas, text: String, left: Float, top: Float, size: Float) {
+        fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        fun words(line: String, y: Float, high: Float, color: Int, bold: Boolean) = canvas.drawText(line, 500f, y, fill(color).apply {
+            textAlign = Paint.Align.CENTER; textSize = high; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        })
+        canvas.save()
+        canvas.translate(left, top)
+        canvas.scale(size / 1000, size / 1000) // Everything below counts in thousandths of the width.
+        val tall = TALL * 1000
+        canvas.clipPath(Path().apply { addRoundRect(0f, 0f, 1000f, tall, 70f, 70f, Path.Direction.CW) })
+        canvas.drawRect(0f, 0f, 1000f, tall, fill(SKY))
+        words(BuildConfig.APP_NAME, 132f, 96f, INK, true)
+        words("Lock your phone. Find your island.", 196f, 42f, DEEP, false)
+        canvas.drawRoundRect(80f, 240f, 920f, 1080f, 48f, 48f, fill(Color.WHITE))
         val code = matrix(text)
-        val dot = size / (code.width + 8)
-        val black = Paint().apply { color = Color.BLACK }
-        canvas.drawRect(left, top, left + size, top + size * TALL, Paint().apply { color = Color.WHITE })
-        for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) canvas.drawRect(left + (x + 4) * dot, top + (y + 4) * dot, left + (x + 5) * dot, top + (y + 5) * dot, black)
-        val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textAlign = Paint.Align.CENTER; textSize = size / 16 }
+        val dot = 840f / (code.width + 8)
+        // Without smoothing, so that no thin light lines show between the dots.
+        val dark = Paint().apply { color = CODE }
+        for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) canvas.drawRect(80 + (x + 4) * dot, 240 + (y + 4) * dot, 80 + (x + 5) * dot, 240 + (y + 5) * dot, dark)
         // The phone's own camera app would only show some letters, so say where to scan it.
-        listOf("To lock or unlock, open ${BuildConfig.APP_NAME}", "and tap \"$SCAN\".").forEachIndexed { i, line -> canvas.drawText(line, left + size / 2, top + size * (1.03f + i * 0.08f), words) }
+        words("To lock or unlock, open ${BuildConfig.APP_NAME}", 1160f, 46f, INK, true)
+        words("and tap \"$SCAN\".", 1220f, 46f, INK, true)
+        canvas.save()
+        canvas.rotate(12f, 770f, 1420f)
+        canvas.drawRoundRect(700f, 1268f, 840f, 1564f, 32f, 32f, fill(Color.WHITE))
+        canvas.drawRoundRect(749f, 1290f, 791f, 1303f, 7f, 7f, fill(SKY))
+        canvas.restore()
+        fun wave(y: Float, from: Float, color: Int) = canvas.drawPath(Path().apply {
+            moveTo(from, y)
+            var x = from
+            while (x < 1000f) { rQuadTo(62.5f, -34f, 125f, 0f); rQuadTo(62.5f, 34f, 125f, 0f); x += 250f }
+            lineTo(x, tall); lineTo(from, tall); close()
+        }, fill(color))
+        wave(1420f, 0f, SEA_COLOR)
+        wave(1500f, -160f, DEEP)
+        canvas.restore()
     }
 
-    const val TALL = 1.16f
+    private val SKY = Color.rgb(0xEB, 0xCD, 0xEF)
+    private val INK = Color.rgb(0x3A, 0x25, 0x45)
+    private val CODE = Color.rgb(0x2A, 0x17, 0x38)
+    private val SEA_COLOR = Color.rgb(0x8A, 0x5B, 0xB0)
+    private val DEEP = Color.rgb(0x62, 0x3B, 0x87)
 
-    fun picture(text: String, width: Int): Bitmap = Bitmap.createBitmap(width, (width * TALL).toInt(), Bitmap.Config.ARGB_8888).also { draw(Canvas(it), text, 0f, 0f, width.toFloat()) }
+    const val TALL = 1.58f
+
+    fun picture(text: String, width: Int): Bitmap = Bitmap.createBitmap(width, (width * TALL).toInt(), Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); draw(Canvas(it), text, 0f, 0f, width.toFloat()) }
 
     fun save(context: Context, code: String, to: Uri) = runCatching {
         context.contentResolver.openOutputStream(to, "wt")!!.use { picture(code, 1200).compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -91,7 +129,7 @@ object QrCode {
 
     private fun folder(context: Context) = File(context.cacheDir, "code")
 
-    /** One page with the code in the middle, about 7 cm wide. */
+    /** One page with the code in the middle, about 8 cm wide. */
     fun print(context: Context, text: String) {
         val adapter = object : PrintDocumentAdapter() {
             private lateinit var paper: PrintAttributes
@@ -107,8 +145,8 @@ object QrCode {
                 val pdf: PdfDocument = PrintedPdfDocument(context, paper)
                 try {
                     val page = (pdf as PrintedPdfDocument).startPage(0)
-                    val size = minOf(200f, page.canvas.width * 0.9f) // in points, 72 to an inch
-                    draw(page.canvas, text, (page.canvas.width - size) / 2, page.canvas.height * 0.2f, size)
+                    val size = minOf(240f, page.canvas.width * 0.9f, page.canvas.height * 0.9f / TALL) // in points, 72 to an inch
+                    draw(page.canvas, text, (page.canvas.width - size) / 2, minOf(page.canvas.height * 0.2f, (page.canvas.height - size * TALL) / 2), size)
                     pdf.finishPage(page)
                     FileOutputStream(to.fileDescriptor).use(pdf::writeTo)
                     done.onWriteFinished(arrayOf(PageRange.ALL_PAGES))

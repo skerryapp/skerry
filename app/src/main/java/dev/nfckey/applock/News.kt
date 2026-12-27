@@ -1,11 +1,18 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 33
+const val NEWS_FOR = 34
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "Your printed QR code has a new look. Codes you already printed keep working.",
+        "Camera on the island opens the camera, and no longer the last photo you looked at.",
+        "When a surprise lock comes, the island says so.",
+        "$PAUSE, under $EXTRAS, now comes with ${Ideas.ALL.size} ideas for something else to do. Your own come first.",
+        "Moving to a new phone and saving your app list are now on one page in More Settings: \"$FILES\".",
+    ),
+    33 to listOf(
         "No printer? A QR code now also works from a computer screen. Under Tags, tap \"Print a QR code\", then \"Send to a computer\".",
         "Always On suggests chat apps too, such as WhatsApp. Your list stays the way you have it.",
         "The setup asks when your phone should lock, and new phones start with their texting app in Always On.",

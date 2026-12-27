@@ -55,7 +55,7 @@ private fun ToDo(all: List<String>) = Column(Modifier.fillMaxWidth().padding(top
     var typed by remember { mutableStateOf("") }
     fun add() { if (typed.isNotBlank()) Repo.edit { it.withIdea(typed) }; typed = "" }
     Text("Things to do instead")
-    Text("Your own ideas, if you like. The quiet screen shows one at a time.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+    Text("The quiet screen shows one idea at a time, from ${Ideas.ALL.size} that come with ${BuildConfig.APP_NAME}. Write your own too: yours come first.", color = Muted, style = MaterialTheme.typography.bodyMedium)
     all.forEach { idea ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(idea, Modifier.weight(1f))

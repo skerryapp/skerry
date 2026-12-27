@@ -51,7 +51,7 @@ fun QrPage(a: MainActivity, state: State) = Page(
     code?.takeIf { !state.locked }?.let { text ->
         HideFromRecents(a)
         Heading(done?.name ?: Repo.codeName)
-        Image(remember(text) { QrCode.picture(text, 720).asImageBitmap() }, "Your code", Modifier.width(200.dp).clip(RoundedCornerShape(12.dp)).align(Alignment.CenterHorizontally))
+        Image(remember(text) { QrCode.picture(text, 720).asImageBitmap() }, "Your code", Modifier.width(200.dp).clip(RoundedCornerShape(14.dp)).align(Alignment.CenterHorizontally))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton({ a.printCode(text) }) { Text("Print") }
             OutlinedButton({ a.message = null; a.saveCode() }) { Text("Save as a picture") }

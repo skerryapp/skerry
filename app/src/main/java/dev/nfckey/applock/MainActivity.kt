@@ -27,7 +27,7 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.concurrent.thread
 
-enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, APP_LIST, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, SWITCH_ON, QR, SCAN, FIND_TAG }
+enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, SWITCH_ON, QR, SCAN, FIND_TAG }
 
 /** The pages that only tell you something, so they stay open while locked. */
 val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY)
@@ -310,7 +310,7 @@ class MainActivity : NfcActivity() {
             screen = Screen.HOME
             message = null
             buzz(Repo.moreTime(id, app))
-            packageManager.getLaunchIntentForPackage(app)?.let(::startActivity)
+            Repo.opening(app)?.let(::startActivity)
         } else { message = null; screen = Screen.HOME; onTag(ScannedTag(id, QrCode.DETAILS)) }
     }
 

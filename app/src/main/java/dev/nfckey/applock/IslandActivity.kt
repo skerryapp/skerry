@@ -92,7 +92,7 @@ class IslandActivity : NfcActivity() {
     }
 
     private fun open(pkg: String) {
-        packageManager.getLaunchIntentForPackage(pkg)?.let(::startActivity)
+        Repo.opening(pkg)?.let(::startActivity)
     }
 }
 
@@ -138,7 +138,7 @@ private fun Island(note: String?, state: State, open: Group?, onGroup: (Group?) 
                     Text(clock(now.hour * 60 + now.minute), fontSize = 64.sp, lineHeight = 72.sp, fontWeight = FontWeight.Light)
                     Text(now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), color = Muted)
                     Text(note ?: state.lockLine.wholeTimes(), Modifier.padding(top = 8.dp), color = Accent)
-                    if (state.hideaway) Text("Enjoy the quiet. Calls still come through.", Modifier.padding(top = 4.dp), color = Muted)
+                    state.islandNote?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted) }
                     Spacer(Modifier.height(32.dp))
                 }
             }

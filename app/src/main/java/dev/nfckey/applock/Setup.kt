@@ -48,13 +48,17 @@ object SetupFile {
     }
 }
 
+/** The page with both files. */
+const val FILES = "Save or move your setup"
+
 @Composable
 fun MoveScreen(a: MainActivity) = Page(
-    "Move to a new phone", "Put your setup in a file, copy it to the new phone, then load it there. It holds your modes and their times, driving, headphones, extras and tags, so the same tags keep working.",
+    FILES, "To move to a new phone, put your setup in a file, copy it there and load it. It holds your modes and their times, driving, headphones, extras and tags, so the same tags keep working.",
 ) {
     a.message?.let { Text(it, color = Accent) }
     Card("On this phone", "Makes a file where you choose, such as Downloads or a memory stick. Anyone with the file can see your setup, but can't unlock your phone with it.", "Make a setup file", a::saveSetup)
     Card("On the new phone", "Install ${BuildConfig.APP_NAME} there and turn on app blocking first. Pair your Bluetooth devices again too.", "Load a setup", a::loadSetup)
+    AppListCard(a)
     a.setup?.let { file ->
         AlertDialog(
             onDismissRequest = { a.setup = null },

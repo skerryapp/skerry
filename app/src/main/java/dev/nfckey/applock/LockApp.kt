@@ -356,6 +356,14 @@ object Repo {
         (cameras.filter { it.packageName == chosen } + cameras.filter { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }).map { it.packageName }.find { isApp(it) && !blocks(it) }
     }
 
+    /**
+     * Opens [pkg] the way a home screen does, or null if it can't be opened. Without the flag, an app comes back at whatever was
+     * last opened from it. The camera always starts fresh: it could otherwise come back at the photo you looked at last, in a
+     * gallery app that is blocked, and there would be no way to reach the camera itself.
+     */
+    fun opening(pkg: String): Intent? = app.packageManager.getLaunchIntentForPackage(pkg)
+        ?.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (pkg == cameraApp()) Intent.FLAG_ACTIVITY_CLEAR_TASK else 0)
+
     /** What the island home screen offers: the apps you ticked, and the phone and camera so that a call or a photo is one tap away. */
     fun openApps(): List<String> {
         return (flow.value.open + listOfNotNull(phoneApp(), cameraApp())).distinct().filter { isApp(it) && !blocks(it) }

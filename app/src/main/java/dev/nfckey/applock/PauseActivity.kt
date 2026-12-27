@@ -71,7 +71,7 @@ class PauseActivity : ComponentActivity() {
                 var left by rememberSaveable(visit) { mutableIntStateOf(MOMENT) }
                 // Only while it can be seen: Compose stops its clock when the screen is off or covered.
                 LaunchedEffect(visit) { while (left > 0) { withFrameNanos {}; delay(1_000); left-- } }
-                Moment(name, idea, left, ::goHome) { Breather.opened(pkg); finish() }
+                Moment(name, idea, idea in state.toDo, left, ::goHome) { Breather.opened(pkg); finish() }
             }
         }
     }
@@ -90,8 +90,7 @@ class PauseActivity : ComponentActivity() {
 
     private fun show(intent: Intent, before: String?) {
         pkg = intent.getStringExtra(PACKAGE).orEmpty()
-        idea = before ?: Repo.state.value.toDo.let { all -> (all - listOfNotNull(last).toSet()).ifEmpty { all }.randomOrNull() }
-        last = idea
+        idea = before ?: ideas.next(Repo.state.value.toDo)
     }
 
     private fun goHome() {
@@ -104,13 +103,12 @@ class PauseActivity : ComponentActivity() {
         private const val IDEA = "idea"
         /** Seconds. */
         const val MOMENT = 10
-        /** So that the same idea doesn't come twice in a row. */
-        private var last: String? = null
+        private val ideas = Ideas()
     }
 }
 
 @Composable
-private fun Moment(app: String, idea: String?, left: Int, onLeave: () -> Unit, onOpen: () -> Unit) {
+private fun Moment(app: String, idea: String?, yours: Boolean, left: Int, onLeave: () -> Unit, onOpen: () -> Unit) {
     Waves(Modifier.fillMaxSize())
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp).padding(top = 32.dp, bottom = SEA + 32.dp),
@@ -121,7 +119,7 @@ private fun Moment(app: String, idea: String?, left: Int, onLeave: () -> Unit, o
         Text(if (left > 0) "You can open $app in a moment." else "$app is ready when you are.", color = Muted, textAlign = TextAlign.Center)
         if (idea != null) {
             Spacer(Modifier.height(40.dp))
-            Text("Or from your own list:", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            Text(if (yours) "Your idea:" else "How about this?", color = Muted, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(4.dp))
             Text(idea, color = Accent, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         }

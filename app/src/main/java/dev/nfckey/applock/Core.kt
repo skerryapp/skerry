@@ -147,7 +147,7 @@ data class State(
     val listeningFilled: Boolean = false,
     /** Labs: the apps that wait a moment before they open, while unlocked. See [Breather]. */
     val pauseApps: Set<String> = emptySet(),
-    /** Labs: your own ideas for something else to do, shown one at a time during that moment. */
+    /** Your own ideas for something else to do, shown one at a time during that moment, together with [Ideas]. */
     val toDo: List<String> = emptyList(),
     /** Labs: no colors on the whole phone during a lock. See [Gray]. */
     val gray: Boolean = false,
@@ -440,6 +440,12 @@ data class State(
 
     /** The same as a sentence of its own. It never says how to unlock, as that would invite it: Help does. */
     val lockLine get() = "Locked in ${lockedWith()}."
+
+    /** Under [lockLine] on the island: why the phone locked, if you didn't see it coming. It says nothing about the next one. */
+    val islandNote get() = listOfNotNull(
+        "A surprise lock.".takeIf { main.any { it.label == SURPRISE } },
+        "Enjoy the quiet. Calls still come through.".takeIf { hideaway },
+    ).joinToString(" ").ifEmpty { null }
 
     /** Next to [lockLine], for anyone who worries about being cut off. */
     val stillWorks get() = if (alwaysOn.isEmpty()) "Phone calls and your alarm clock still work." else "Calls, alarms and Always On apps still work."

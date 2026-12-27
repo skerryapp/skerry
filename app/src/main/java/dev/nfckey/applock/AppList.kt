@@ -2,7 +2,6 @@ package dev.nfckey.applock
 
 import android.content.Context
 import android.net.Uri
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 
 /** How the apps on this phone are sorted, as a text to read or send. It leaves out tags, times and devices on purpose. */
@@ -27,13 +26,7 @@ object AppListFile {
 }
 
 @Composable
-fun AppListScreen(a: MainActivity) = Page(
-    "Save app list", "If an app is suggested in the wrong place, or missing where you'd expect it, this file shows how ${BuildConfig.APP_NAME} sorts the apps on this phone.",
-) {
-    a.message?.let { Text(it, color = Accent) }
-    Card(
-        "What's in it", "The names of your apps, whether they're under \"Your apps\" or \"System apps\", where they're suggested, and the names of the modes you ticked them in. Not your tags, times, devices or how you use your phone.",
-        "Save to a file", a::saveAppList,
-    )
-    Text("The file stays where you put it. ${BuildConfig.APP_NAME} sends it nowhere, so nobody sees it unless you share it.", color = Muted)
-}
+fun AppListCard(a: MainActivity) = Card(
+    "Save app list", "Is an app suggested in the wrong place, or missing? This file shows how ${BuildConfig.APP_NAME} sorts the apps on this phone, and the modes you ticked them in. Not your tags, times, devices or how you use your phone. It goes nowhere unless you share it.",
+    "Save to a file", a::saveAppList,
+)

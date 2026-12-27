@@ -103,7 +103,7 @@ fun LockUi(a: MainActivity) {
             Screen.NAME -> Screen.SUGGEST
             Screen.SUGGEST -> if (!state.noMode) Screen.MODES else Screen.HOME
             Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY -> Screen.HELP
-            Screen.MOVE, Screen.APP_LIST -> Screen.MORE
+            Screen.MOVE -> Screen.MORE
             Screen.KEYS -> if (!state.noMode) Screen.MORE else Screen.HOME // During setup the next step is on the Lock tab.
             Screen.LABS -> Screen.MORE
             // Both are also offered at the end of the setup.
@@ -134,7 +134,7 @@ fun LockUi(a: MainActivity) {
     else if (a.askSave && a.screen == Screen.APPS && !state.locked) FinishMode(a, state.mode(a.editingMode))
     else if (a.askTimes && a.screen == Screen.EDIT_SCHEDULE && !state.locked) a.editing?.let { AskTimes(a, it, state) }
     else if (a.askSpare && !state.locked) SpareTag(a)
-    else if (!guide && a.screen in setOf(Screen.HOME, Screen.MODES, Screen.KEYS, Screen.MOVE, Screen.APP_LIST)) {
+    else if (!guide && a.screen in setOf(Screen.HOME, Screen.MODES, Screen.KEYS, Screen.MOVE)) {
         if (Repo.newsRead || state.locked) StartNow(a, state) else WhatsChanged()
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -172,7 +172,6 @@ fun LockUi(a: MainActivity) {
                 Screen.LIMITS -> LimitsPage(a, state)
                 Screen.QR -> QrPage(a, state)
                 Screen.SCAN -> Scan(a)
-                Screen.APP_LIST -> AppListScreen(a)
                 Screen.DRIVING -> Apps(a, state.driving, state)
                 Screen.DRIVING_CARS -> DrivingCars(a, state)
             }
@@ -400,8 +399,7 @@ private fun MoreSettings(a: MainActivity, state: State) = Column(
     StayOnRow(a)
     Heading("Setup and files")
     Row2("Setup, step by step", "", "Goes through whatever isn't switched on yet.") { a.message = null; Repo.guide(true); a.screen = Screen.HOME }
-    Row2("Move to a new phone", "", "Copy your setup with a file.") { a.message = null; a.screen = Screen.MOVE }
-    Row2("Save app list", "", "A file that shows how your apps are sorted and suggested.") { a.message = null; a.screen = Screen.APP_LIST }
+    Row2(FILES, "", "Move to a new phone, or save your app list.") { a.message = null; a.screen = Screen.MOVE }
     Heading("New things to try")
     Row2(EXTRAS, "", "Optional, and all off at first.") { a.message = null; a.screen = Screen.LABS }
 }

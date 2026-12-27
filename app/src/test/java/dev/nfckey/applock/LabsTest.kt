@@ -120,7 +120,7 @@ class LabsTest {
         val paper = QrCode.picture(code, 300)
         // Lying at an angle on a gray table, in the size of a camera picture.
         val seen = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
-        Canvas(seen).run { drawColor(Color.GRAY); rotate(100f, 320f, 240f); drawBitmap(paper, 170f, 80f, null) }
+        Canvas(seen).run { drawColor(Color.GRAY); rotate(100f, 320f, 240f); drawBitmap(paper, 170f, 3f, null) }
         val gray = ByteArray(640 * 480) { Color.green(seen.getPixel(it % 640, it / 640)).toByte() }
         assertEquals(code, QrCode.read(gray, 640, 480))
         assertNull(QrCode.read(ByteArray(640 * 480), 640, 480))
@@ -140,6 +140,43 @@ class LabsTest {
             }
             assertEquals("$degrees degrees, $wide wide", code, QrCode.read(gray, 640, 480))
         }
+    }
+
+    @Test fun yourOwnIdeasComeFirst() {
+        assertEquals(100, Ideas.ALL.size); assertEquals("no two alike", 100, Ideas.ALL.map { it.lowercase() }.toSet().size)
+        assertTrue("short enough for the quiet screen", Ideas.ALL.all { it.length <= 40 })
+        val none = Ideas(kotlin.random.Random(1))
+        assertEquals("each has its turn before one comes back", Ideas.ALL.toSet(), List(100) { none.next(emptyList()) }.toSet())
+        for (own in listOf(listOf("Mine"), listOf("Mine", "Other"), listOf("Mine", "Other", "Third"))) {
+            val ideas = Ideas(kotlin.random.Random(2)); val shown = List(1_000) { ideas.next(own) }
+            assertTrue("never twice in a row", shown.zipWithNext().none { (a, b) -> a == b })
+            val yours = shown.count { it in own }
+            assertTrue("$own: $yours", yours in (if (own.size == 1) 380..500 else 650..850))
+        }
+    }
+
+    /** It could come back at a photo in a gallery app that is blocked, with no way to reach the camera itself. */
+    @Test fun theCameraStartsFreshAndOtherAppsGoOn() {
+        val pm = shadowOf(app.packageManager)
+        for (pkg in listOf("com.example.camera", "com.example.maps")) {
+            val part = android.content.ComponentName(pkg, "$pkg.Main")
+            pm.addActivityIfNotPresent(part)
+            pm.addIntentFilterForActivity(part, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+            if (pkg.endsWith("camera")) pm.addIntentFilterForActivity(part, android.content.IntentFilter(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        }
+        fun fresh(pkg: String) = Repo.opening(pkg)!!.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0
+        assertEquals("com.example.camera", Repo.cameraApp())
+        assertTrue(fresh("com.example.camera")); assertFalse(fresh("com.example.maps"))
+        assertTrue(Repo.opening("com.example.maps")!!.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED != 0)
+        assertNull(Repo.opening("com.example.gone"))
+    }
+
+    @Test fun theIslandSaysThatALockWasASurprise() {
+        fun locked(label: String, all: Boolean) = State(modes = listOf(Mode("m", "Hideaway", emptySet(), if (all) "HIDEAWAY" else "")), selected = "m", lockedAt = 1, reasons = listOf(Reason("r", label, 9, "m"))).islandNote
+        assertEquals("A surprise lock. Enjoy the quiet. Calls still come through.", locked("Surprise lock", true))
+        assertEquals("A surprise lock.", locked("Surprise lock", false))
+        assertEquals("Enjoy the quiet. Calls still come through.", locked("Schedule", true))
+        assertNull(locked("Schedule", false))
     }
 
     @Test fun aCodeCanBeSentToAComputerAndIsGoneAfterwards() {
