@@ -200,8 +200,8 @@ class AppKinds(context: Context) {
     /** For writing something down before it's gone. Chat and mail apps offer to take a note too, but aren't for that. */
     fun notes(app: ApplicationInfo, label: String) = (app.packageName in writers || NOTE_WORDS.containsMatchIn(label)) && !distracting(app)
 
-    /** Reaches you like the phone itself does: the texting app you use, which also gets login codes, and apps made for calling. Chat apps call too, but aren't for that. */
-    fun calling(app: ApplicationInfo) = app.packageName == texts || app.packageName in CALLERS
+    /** How people reach you: the texting app you use, which also gets login codes, apps made for calling, and the big chat apps. Only suggested, as some people scroll there too. */
+    fun calling(app: ApplicationInfo) = app.packageName == texts || app.packageName in CALLERS || app.packageName in CHATS
 
     private companion object {
         val DISTRACTING = setOf(
@@ -292,6 +292,7 @@ class AppKinds(context: Context) {
         val ALSO_PLAYS = setOf("org.jellyfin.mobile")
         /** Yolla, Rebtel, Google Voice, Talk360, BOSS Revolution, Linphone and Zoiper. */
         val CALLERS = setOf("com.yollacalls", "com.rebtel.android", "com.google.android.apps.googlevoice", "com.ringcredible", "net.idt.um.android.bossrevapp", "org.linphone", "com.zoiper.android.app")
+        val CHATS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms", "com.facebook.orca", "com.viber.voip", "jp.naver.line.android", "ch.threema.app", "com.tencent.mm")
         val WATCHFUL = listOf("smoke", "x-sense", "first alert", "kidde", "glucose", "dexcom", "libre", "medisafe")
     }
 }

@@ -1,6 +1,8 @@
 package dev.nfckey.applock
 
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,6 +18,7 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.print.pdf.PrintedPdfDocument
+import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -26,6 +29,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -72,6 +76,20 @@ object QrCode {
     fun save(context: Context, code: String, to: Uri) = runCatching {
         context.contentResolver.openOutputStream(to, "wt")!!.use { picture(code, 1200).compress(Bitmap.CompressFormat.PNG, 100, it) }
     }.isSuccess
+
+    /** Sends the picture with an app you choose, such as an email to yourself. Nothing of it stays here: see [forget]. */
+    fun share(context: Context, code: String): Intent {
+        val file = File(folder(context).apply { mkdirs() }, FILE)
+        file.outputStream().use { picture(code, 1200).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
+        return Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "${BuildConfig.APP_NAME} code")
+            .apply { clipData = ClipData.newRawUri(null, uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    /** The picture made for sending goes once the code is scanned, and whenever the app starts. */
+    fun forget(context: Context) { folder(context).deleteRecursively() }
+
+    private fun folder(context: Context) = File(context.cacheDir, "code")
 
     /** One page with the code in the middle, about 7 cm wide. */
     fun print(context: Context, text: String) {

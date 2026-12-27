@@ -142,6 +142,22 @@ class LabsTest {
         }
     }
 
+    @Test fun aCodeCanBeSentToAComputerAndIsGoneAfterwards() {
+        val send = QrCode.share(app, QrCode.make())
+        val file = java.io.File(app.cacheDir, "code/${QrCode.FILE}")
+        assertEquals("image/png", send.type); assertTrue(file.length() > 0)
+        QrCode.forget(app); assertFalse(file.exists())
+    }
+
+    /** The share screen shows the code, so a lock that starts then closes it. */
+    @Test fun aLockClosesTheShareScreen() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup()
+        a.get().sendCode(QrCode.make()); a.pause()
+        val shadow = shadowOf(app); while (shadow.nextStartedActivity != null) { /* the share screen itself */ }
+        Repo.update { it.copy(lockedAt = SteadyClock.now(), reasons = listOf(Reason("manual", "By hand"))) }; shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(MainActivity::class.java.name, shadow.nextStartedActivity?.component?.className); assertFalse(java.io.File(app.cacheDir, "code").exists())
+    }
+
     @Test fun aCodeCountsOnlyOnceScanned() {
         Repo.update { it.copy(keys = emptyList()) }
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()

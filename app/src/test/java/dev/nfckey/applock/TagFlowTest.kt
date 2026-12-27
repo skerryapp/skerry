@@ -245,6 +245,14 @@ class TagFlowTest {
         Repo.guide(false)
     }
 
+    /** On a new phone, texts keep coming in. Whoever updates keeps the list they made. */
+    @Test fun theTextingAppIsAlwaysOnFromTheStart() {
+        val prefs = app.getSharedPreferences("app", 0)
+        org.robolectric.shadows.ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.texts")
+        prefs.edit().clear().commit(); Repo.init(app); assertEquals("new", setOf("com.texts"), Repo.state.value.alwaysOn)
+        Repo.edit { it.setAlwaysOn("com.texts", false) }; Repo.init(app); assertTrue("unticked, and it stays that way", Repo.state.value.alwaysOn.isEmpty())
+    }
+
     /** Per app since 0.19: past days are added even where their totals were saved before, and each only once. */
     @Test fun eachFinishedDayIsSavedOnceAlsoPerApp() {
         val ops = app.getSystemService(android.app.AppOpsManager::class.java)

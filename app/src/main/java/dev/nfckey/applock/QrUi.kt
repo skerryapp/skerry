@@ -56,9 +56,10 @@ fun QrPage(a: MainActivity, state: State) = Page(
             OutlinedButton({ a.printCode(text) }) { Text("Print") }
             OutlinedButton({ a.message = null; a.saveCode() }) { Text("Save as a picture") }
         }
-        if (done != null) Text("This code locks and unlocks your phone. $SCAN_HOW If you lose the paper, print it again here. During a lock you can't open this page.", color = Muted)
+        Card("No printer?", "Send the code to your computer, such as in an email to yourself. Open it there and scan it from that screen. A computer you have to walk to works best.", "Send to a computer", { a.sendCode(text) })
+        if (done != null) Text("This code locks and unlocks your phone. $SCAN_HOW If you lose it, print or send it again here. During a lock you can't open this page.", color = Muted)
         else {
-            Text("Your code works once you've scanned the printed one. You'll find it under Tags, also to print it again later.", color = Muted)
+            Text("Your code works once you've scanned it, from the paper or the computer. You'll find it under Tags, also to print or send it again later.", color = Muted)
             val due = remember(a.refresh) { state.waitingFor(a.codeKey(text), SteadyClock.now(), Repo.zone()).joinToString(", ") { it.label } }
             if (due.isNotEmpty()) Card("On right now: $due", "Once you've scanned the code, your phone locks. Scan it again to unlock it early.")
             Button(a::scan, Modifier.fillMaxWidth()) { Text("Scan to finish") }
@@ -68,7 +69,7 @@ fun QrPage(a: MainActivity, state: State) = Page(
     } ?: run {
         Button({ a.message = null; naming = true }) { Text(if (mine == 0) "Make a code" else "Make another code") }
     }
-    Card("Don't keep a photo of it", "A photo of the code unlocks your phone just as well. So don't keep a picture of it on your phone, or you'll carry the way out in your pocket.")
+    Card("Don't keep a photo of it", "A photo of the code unlocks your phone just as well. So don't keep a picture of it on your phone, or you'll carry the way out in your pocket. If you sent it to your computer, delete it from your phone once you've scanned it, also from the message.")
     if (naming) Window("Name your code", "Where will you keep it? You can change the name later.", { naming = false }) {
         var name by remember { mutableStateOf("") }
         OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
@@ -97,7 +98,7 @@ fun UnfinishedCode(a: MainActivity) {
     if (code == null) return
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable { a.openCode() }.padding(18.dp)) {
         Text(Repo.codeName)
-        Text("Not finished yet. It works once you've scanned the printed code.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Text("Not finished yet. It works once you've scanned it.", color = Muted, style = MaterialTheme.typography.bodyMedium)
         Row {
             TextButton({ a.openCode() }) { Text("Finish") }
             TextButton({ Repo.newCode = null; a.message = null; code = null }) { Text("Remove") }
@@ -109,7 +110,7 @@ fun UnfinishedCode(a: MainActivity) {
 fun Scan(a: MainActivity) = Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
     val allowed = remember(a.refresh) { a.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
     LaunchedEffect(allowed) { if (!allowed && !a.cameraDenied) a.allowCamera() }
-    Text("Point your camera at the printed code", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text("Point your camera at your code", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
     if (allowed) Camera(a, Modifier.weight(1f).aspectRatio(3f / 4f).clip(RoundedCornerShape(18.dp)))
     else Card("${BuildConfig.APP_NAME} needs the camera for this", "It only looks for the code. No picture is kept, and nothing leaves your phone.", "Allow the camera", a::allowCamera, "App info".takeIf { a.cameraDenied && !Repo.state.value.locked }, a::openAppInfo)
     Text(a.message.orEmpty(), color = Accent, textAlign = TextAlign.Center)

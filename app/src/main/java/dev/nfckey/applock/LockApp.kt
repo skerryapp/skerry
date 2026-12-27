@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.provider.Telephony
 import android.speech.RecognizerIntent
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
@@ -60,7 +61,7 @@ object Repo {
         flow.value = prefs.getString("state", null)?.let { saved ->
             // Whatever an update changed is saved at once: later on, more apps may be installed.
             State.fromJson(saved).openLists(::apps).also { s -> s.toJson().let { if (it != saved) prefs.edit(commit = true) { putString("state", it) } } }
-        } ?: State(drivingOffUntil = FOREVER) // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
+        } ?: State(drivingOffUntil = FOREVER, alwaysOn = setOfNotNull(texting())) // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
         // Up to 0.27 the modes weren't written down, so this is where counting them starts.
         File(app.filesDir, Usage.MODES).let { file ->
             val line = modeLine(flow.value, SteadyClock.now())
@@ -70,10 +71,14 @@ object Repo {
         tick()
         showLook()
         dropCodes()
+        QrCode.forget(app)
         Gray.tidy(app)
         Gray.set(app, flow.value.grayNow)
         claimTags()
     }
+
+    /** The app this phone texts with, which also gets login codes. On a new phone it's in Always On from the start. */
+    fun texting(): String? = Telephony.Sms.getDefaultSmsPackage(app)
 
     /** Ticks what can navigate or play under Driving, and what can play under Headphones, once. */
     fun fillBuiltIn() {

@@ -97,17 +97,21 @@ fun AlwaysOn(state: State) {
 }
 
 @Composable
-fun Suggestions(a: MainActivity, state: State) = Page(if (state.noMode) "Pick your first mode" else "Add a mode", "You can change everything later.") {
+fun Suggestions(a: MainActivity, state: State) = Page(if (state.noMode) WHEN else "Add a mode", "You can change everything later.") { FirstModes(a, state) }
+
+/** The ready-made modes. Until there is one, they go by when they lock, as nobody knows what a mode is yet. */
+@Composable
+fun FirstModes(a: MainActivity, state: State) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val all = state.suggestions()
-    val first = all.filter { it == Suggestion.WORK || it == Suggestion.SLEEP }
+    val first = listOf(Suggestion.SLEEP, Suggestion.WORK).filter { it in all }
     var more by rememberSaveable { mutableStateOf(first.isEmpty()) }
     @Composable
-    fun Offer(s: Suggestion) = Card(s.title, s.about, "Set up ${s.title} mode", { a.addMode(s) })
-    first.forEach { Offer(it) }
-    if (!more) TextButton(onClick = { more = true }) { Text("More modes") }
+    fun Offer(s: Suggestion, title: String = s.title) = Card(title, s.about, "Set up ${s.title} mode", { a.addMode(s) })
+    first.forEach { Offer(it, if (!state.noMode) it.title else if (it == Suggestion.SLEEP) "At night" else "During work") }
+    if (!more) TextButton(onClick = { more = true }) { Text(if (state.noMode) "Other times" else "More modes") }
     else {
         (all - first.toSet()).forEach { Offer(it) }
-        Card("Your own", "Start from scratch, with a name you choose.", "Set up your own mode", { a.ownName = ""; a.screen = Screen.NAME })
+        Card("Your own", "Your own days and hours, with a name you choose.", "Set up your own mode", { a.ownName = ""; a.screen = Screen.NAME })
     }
 }
 

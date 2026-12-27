@@ -1,11 +1,16 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 32
+const val NEWS_FOR = 33
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "No printer? A QR code now also works from a computer screen. Under Tags, tap \"Print a QR code\", then \"Send to a computer\".",
+        "Always On suggests chat apps too, such as WhatsApp. Your list stays the way you have it.",
+        "The setup asks when your phone should lock, and new phones start with their texting app in Always On.",
+    ),
+    32 to listOf(
         "${BuildConfig.APP_NAME} is simpler now. Everything you set up works as before, and nothing is gone.",
         "Driving and $LISTEN moved from the Lock tab to Modes.",
         "Labs is now called $EXTRAS. The backup blocker is \"$STAY_ON\", and the Quick Settings button is \"$LOCK_BUTTON\". All are in More Settings.",

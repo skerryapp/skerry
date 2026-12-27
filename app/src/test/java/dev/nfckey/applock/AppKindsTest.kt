@@ -170,8 +170,8 @@ class AppKindsTest {
     @Test fun `the texting app in use and calling apps are suggested for always on, but no chats`() {
         org.robolectric.shadows.ShadowTelephony.ShadowSms.setDefaultSmsPackage("dev.octoshrimpy.quik.fdroid")
         val kinds = AppKinds(context)
-        for (pkg in listOf("dev.octoshrimpy.quik.fdroid", "com.yollacalls", "com.google.android.apps.googlevoice")) assertTrue(pkg, kinds.calling(app(pkg)))
-        for (pkg in listOf("com.google.android.apps.messaging", "com.whatsapp", "org.telegram.messenger", "com.chase.sig.android")) assertFalse(pkg, kinds.calling(app(pkg)))
+        for (pkg in listOf("dev.octoshrimpy.quik.fdroid", "com.yollacalls", "com.google.android.apps.googlevoice", "com.whatsapp", "org.telegram.messenger")) assertTrue(pkg, kinds.calling(app(pkg)))
+        for (pkg in listOf("com.google.android.apps.messaging", "com.instagram.android", "com.chase.sig.android")) assertFalse(pkg, kinds.calling(app(pkg)))
     }
 
     @Test fun `Jellyfin is suggested for Headphones, but never ticked by itself`() {

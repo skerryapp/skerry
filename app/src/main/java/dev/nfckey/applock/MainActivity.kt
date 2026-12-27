@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -129,6 +130,7 @@ class MainActivity : NfcActivity() {
     override fun onResume() {
         super.onResume()
         printing = false
+        sending = false
         Repo.tick()
         refresh++
     }
@@ -217,6 +219,8 @@ class MainActivity : NfcActivity() {
     fun allowCamera() = askCamera.launch(Manifest.permission.CAMERA)
     /** Android's print screen is open, with the code on it. */
     private var printing = false
+    /** Android's share screen is open, with the code on it. */
+    private var sending = false
 
     fun printCode(text: String) {
         message = null
@@ -224,13 +228,27 @@ class MainActivity : NfcActivity() {
         QrCode.print(this, text)
     }
 
-    /** A lock that starts meanwhile closes the print screen, which goes away with the page it came from. */
+    /** A lock that starts meanwhile closes the print screen, which goes away with the page it came from, and the share screen. */
     private suspend fun closePrintOnLock(): Nothing = Repo.state.collect {
         if (it.locked && printing) {
             printing = false
             screen = Screen.HOME
             recreate()
         }
+        if (it.locked && sending) {
+            sending = false
+            screen = Screen.HOME
+            QrCode.forget(this)
+            // Coming back to the front closes whatever was on top. Not from an app you went on to: that one is blocked or allowed like any other.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }
+    }
+
+    /** For a computer screen instead of paper. */
+    fun sendCode(text: String) {
+        message = null
+        sending = true
+        runCatching { startActivity(Intent.createChooser(QrCode.share(this, text), "Send it to your computer")) }.onFailure { message = "That didn't work. Try \"Save as a picture\" instead." }
     }
 
     fun saveCode() = askWhereToSaveCode.launch(QrCode.FILE)
@@ -262,7 +280,7 @@ class MainActivity : NfcActivity() {
     }
 
     fun finishLater() {
-        message = "${Repo.codeName} is saved. It works once you've scanned the printed code."
+        message = "${Repo.codeName} is saved. It works once you've scanned it."
         screen = Screen.KEYS
     }
 
@@ -318,7 +336,7 @@ class MainActivity : NfcActivity() {
 
     fun addKey(key: Key) {
         newKey = null
-        if (key.printed) Repo.keepCode(key.id)
+        if (key.printed) { Repo.keepCode(key.id); QrCode.forget(this) }
         askSpare = Repo.state.value.keys.isEmpty()
         Repo.setUp { s, now, zone -> s.addKey(key, now, zone) }
         screen = if (Repo.guide) Screen.HOME else Screen.KEYS

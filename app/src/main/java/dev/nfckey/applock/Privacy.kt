@@ -24,9 +24,10 @@ val PRIVACY = listOf(
         "• The camera is on only while you scan a QR code. No picture is kept.",
     "What leaves your phone" to "Only what you choose to send, save or print yourself: feedback from your own email app, an invite, a setup file, a list of your apps, or a QR code. An invite link holds only a start time and a length. If you email us, we use your message only to answer you and improve $APP. " +
         "Our web pages, such as the one an invite opens, are hosted by GitHub, which may log visits under its own privacy policy.",
+    "The waiting list on our website" to "If you join it, we get the email address you type and anything else you fill in. We use that only to tell you about $APP on Google Play or to invite you to test it, and then delete it. The form is run by Tally (tally.so), which stores the answers in the EU. To be taken off the list sooner, write to us.",
     "Deleting your data" to "$APP keeps it until you delete it. Uninstall $APP, or clear its storage in your phone's settings, and everything it saved on your phone is gone. Files you saved elsewhere are yours to delete. To have an email deleted, write to us.",
     "Contact" to CONTACT,
-    "Last updated" to "26 December 2026",
+    "Last updated" to "27 December 2026",
 )
 
 @Composable

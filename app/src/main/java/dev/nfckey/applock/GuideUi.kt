@@ -39,14 +39,14 @@ const val PROTECT = "We recommend turning this on. $APP then can't be uninstalle
 const val OFF_SWITCH = "Pick your off switch"
 
 // The website and F-Droid say these the same way, so change them together.
-const val NAME_IS = "A skerry is a small, rocky island, set apart by the sea, where seals rest and seabirds nest. $APP turns your phone into one: quiet, with only what you need, and a little distance from the noise."
+const val NAME_IS = "A skerry is a small, rocky island, set apart by the sea, where seals rest and seabirds nest. $APP puts you on your own private island: somewhere quiet, with only what you need."
 const val CALLS = "Phone calls and your phone's alarm clock always work."
 const val OTHER_CALLS = "Texts, WhatsApp calls and other alarm apps need to be in Always On."
 const val KEEP = "Lock away the scrolling. Keep what you need."
 const val KEEP_WHY = "$CALLS So do the apps you mark as Always On, like your child's school, your bank or your messages."
 const val AWAY = "The off switch is in another room."
 const val AWAY_WHY = "Do Not Disturb, focus modes and most app blockers can be switched off in seconds, right on your phone. With $APP, you have to get up and walk to your NFC tag or printed QR code."
-const val CODE_IS = "Free, all you need is a printer. It's a square pattern that your phone's camera reads. No printer? Try a library, a copy shop or a friend."
+const val CODE_IS = "Free. It's a square pattern that your phone's camera reads. No printer? Scan it from a computer screen instead."
 const val TAG_IS = "A small sticker that costs very little. Buy it from any shop you like. We don't sell them, and most NFC tags work."
 const val TAG_WORKS = "A chip inside, called NFC, lets your phone sense it when you hold them together. It needs no battery."
 const val TAG_SEARCH = "• \"NTAG213 sticker\" for a wall, a desk or a drawer\n" +
@@ -73,13 +73,19 @@ fun HowItWorks() = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     }
 }
 
+const val WHEN = "When should your phone lock?"
+private const val WHEN_WHY = "You can change this at any time. Next, you choose which apps still open then."
+
+/** The first question of the setup, once the texting app is in Always On: on a new phone it's there from the start. */
+private const val TEXTS_IN = "$CALLS So does your texting app. It's in your list already.\n\nNow add the other apps you always need, like your child's school or your bank. They open during every lock. We call that Always On.\n\nWhatsApp calls and other alarm apps need to be in there too."
+
 /** A screen of the guided setup, in this order. One that is [done] already is passed over. */
 private enum class Step(
     val title: String, val why: String, val action: String, val done: (MainActivity, State) -> Boolean, val go: MainActivity.() -> Unit, val onSkip: () -> Unit = {},
 ) {
-    ALWAYS("Which apps must always work?", "$CALLS\n\nNow pick the apps you always need, like your child's school, your bank or your messages. They open during every lock. We call that Always On.\n\n$OTHER_CALLS", "Choose apps", { _, s -> s.alwaysOn.isNotEmpty() }, { screen = Screen.ALWAYS_ON }),
+    ALWAYS("Which apps must always work?", "$CALLS\n\nNow pick the apps you always need, like your child's school, your bank or your messages. They open during every lock. We call that Always On.\n\n$OTHER_CALLS", "Choose apps", { _, s -> (s.alwaysOn - setOfNotNull(Repo.texting())).isNotEmpty() }, { Repo.guideSkipped += "ALWAYS"; screen = Screen.ALWAYS_ON }),
     TAG(OFF_SWITCH, "It locks your phone, and it's the way to unlock it again. Both kinds work the same. Nothing locks until you've added one.", "", { _, s -> s.keys.isNotEmpty() }, {}),
-    MODE("Pick your first mode", "A mode, such as Work or Sleep, says which apps you can use, and when your phone locks.", "Pick a mode", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
+    MODE(WHEN, WHEN_WHY, "", { _, s -> !s.noMode }, { screen = Screen.SUGGEST }),
     APPS("Choose which apps to allow", "Tick the apps that still open during a lock. Your mode has none yet.", "Choose apps", { _, s -> s.noMode || s.modes.any { it.filled } }, { editMode(Repo.state.value.current.id) }),
     BLOCKER("Turn on app blocking", "$BLOCKING Nothing is blocked without it.\n\nWe'll show you what to tap.", "Turn on", { _, _ -> Repo.blockerOn() }, MainActivity::openAccessibility),
     ADMIN(
@@ -127,15 +133,18 @@ fun Guide(a: MainActivity, state: State) {
                 LinearProgressIndicator({ step.number.toFloat() / Step.ADMIN.number }, Modifier.fillMaxWidth(), color = Accent, trackColor = Panel, drawStopIndicator = {})
                 val noTags = step == Step.TAG && !a.hasNfc
                 Title(if (noTags) "Print your off switch" else step.title)
-                Text(if (noTags) "$NO_NFC Print one to lock your phone, and to unlock it again. Nothing locks before that." else step.why, color = Muted)
+                Text(if (noTags) "$NO_NFC Print one to lock your phone, and to unlock it again. Nothing locks before that." else if (step == Step.ALWAYS && Repo.texting() in state.alwaysOn) TEXTS_IN else step.why, color = Muted)
                 a.message?.let { Text(it, color = Accent) }
                 if (step == Step.TAG) {
                     UnfinishedCode(a)
                     OffSwitches(a)
                     TextButton(onClick = { pass(step) }) { Text("Skip for now") }
+                } else if (step == Step.MODE) {
+                    FirstModes(a, state)
+                    TextButton(onClick = { pass(step) }) { Text("Skip for now") }
                 } else FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { a.message = null; step.go(a) }) { Text(step.action) }
-                    TextButton(onClick = { step.onSkip(); pass(step) }) { Text(if (step == Step.ADMIN && BuildConfig.PLAY) "No thanks" else if (step == Step.ALWAYS) "None for now" else "Skip") }
+                    TextButton(onClick = { step.onSkip(); pass(step) }) { Text(if (step == Step.ADMIN && BuildConfig.PLAY) "No thanks" else if (step == Step.ALWAYS) (if (state.alwaysOn.isEmpty()) "None for now" else "No others for now") else "Skip") }
                 }
                 Spacer(Modifier.height(24.dp))
                 TextButton(onClick = ::leave) { Text("Leave the setup for later") }
@@ -244,7 +253,7 @@ fun FindTag(a: MainActivity) = Page("Getting a tag", null) {
     Text("They cost very little. Buy one from any shop you like. We don't sell them, and most NFC tags work.")
     Heading("What to search for")
     Text(TAG_SEARCH)
-    Card("Don't want to wait?", "Print a QR code instead. It's free, all you need is a printer, and it works the same.", "Print a QR code", a::makeCode)
+    Card("Don't want to wait?", "Print a QR code instead. It's free and works the same, also from a computer screen.", "Print a QR code", a::makeCode)
 }
 
 @Composable

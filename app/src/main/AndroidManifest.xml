@@ -96,6 +96,17 @@
                 android:resource="@xml/nfc_techs" />
         </activity>
 
+        <!-- Hands the picture of a code to the app you choose to send it with, and nothing else. See QrCode.share. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared" />
+        </provider>
+
         <!-- Switched on one at a time to match the content of paired keys: see Repo.claimTags. -->
         <activity-alias
             android:name=".WebTags"

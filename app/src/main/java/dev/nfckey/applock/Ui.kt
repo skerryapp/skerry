@@ -287,7 +287,7 @@ private fun Home(a: MainActivity, state: State) {
             "Print a QR code", a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing,
         )
         if (blockerOn && state.keys.isNotEmpty() && state.noMode) Card(
-            "Pick your first mode", "A mode, such as Work or Sleep, says which apps are allowed.", "Pick a mode", { a.screen = Screen.SUGGEST },
+            WHEN, "At night, during work, or at any other time. You also choose which apps still open then.", "Choose", { a.screen = Screen.SUGGEST },
         ) else if (blockerOn && state.keys.isNotEmpty() && !state.locked && state.modes.none { it.filled }) Card(
             "Choose which apps to allow", "Tick the apps for ${state.current.spoken}. Every other app is blocked during a lock.", "Pick apps", { a.editMode(state.current.id) },
         )

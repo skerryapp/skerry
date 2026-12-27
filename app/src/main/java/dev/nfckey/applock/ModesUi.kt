@@ -55,7 +55,7 @@ fun Modes(a: MainActivity, state: State) = Column(
             TextButton(onClick = { deleted = null; Repo.edit { it.copy(modes = before.modes, selected = before.selected, schedules = before.schedules, cars = before.cars) } }) { Text("Undo") }
         }
     }
-    Button(onClick = { a.screen = Screen.SUGGEST }) { Text(if (state.noMode) "Pick your first mode" else "Add a mode") }
+    Button(onClick = { a.screen = Screen.SUGGEST }) { Text("Add a mode") }
     Heading("In the car, and with headphones")
     ConnectRows(a, state)
 }
