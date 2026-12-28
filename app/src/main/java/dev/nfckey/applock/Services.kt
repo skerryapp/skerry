@@ -35,10 +35,13 @@ class BlockerService : AccessibilityService() {
     /** While the phone is on: start and end locks on time, even inside an app that is already open. */
     private val clock = object : Runnable {
         override fun run() {
-            Repo.tick()
-            Usage.collectDaily(this@BlockerService)
-            look()
             handler.postDelayed(this, 10_000)
+            Trouble.guard("the clock") {
+                Repo.tick()
+                Backup.stillHere(this@BlockerService)
+                Usage.collectDaily(this@BlockerService)
+                look()
+            }
         }
     }
 
@@ -56,6 +59,7 @@ class BlockerService : AccessibilityService() {
 
     private fun look() {
         if (!Repo.agreed) return
+        if (front?.className == PauseActivity::class.java.name) Breather.through?.let { front = ComponentName(it, "") }
         front?.let { Cover.check(this, it) }
         clearOthers()
     }
@@ -70,12 +74,13 @@ class BlockerService : AccessibilityService() {
         apps.filter { it.isInPictureInPictureMode && Repo.blocksNamed(it.title?.toString()) }.forEach { it.root?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
         val beside = apps.filter { !it.isInPictureInPictureMode }.mapNotNull { it.root?.packageName?.toString() }.find { it != front?.packageName && (Repo.blocks(it) || Limits.over(it)) } ?: return
         performGlobalAction(GLOBAL_ACTION_HOME) // Ends split screen, which would otherwise keep the app next to the cover.
-        handler.postDelayed({ Cover.show(this, beside) }, 500)
+        handler.postDelayed({ Trouble.guard("the cover") { Cover.show(this, beside) } }, 500)
     }
 
     override fun onServiceConnected() {
         running = true
         connected = this
+        Trouble.note("App blocking started")
         Backup.blockerIsBack(this)
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
         Cars.refresh(this)
@@ -87,13 +92,16 @@ class BlockerService : AccessibilityService() {
         super.onDestroy()
         running = false
         connected = null
+        Trouble.note("App blocking stopped")
         Backup.checkSoon(this)
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(screen) }
         runCatching { unregisterReceiver(auto) }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+    override fun onAccessibilityEvent(event: AccessibilityEvent) = Trouble.guard("app blocking") { notice(event) }
+
+    private fun notice(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !Repo.agreed) return
         // Android Auto shows apps on the car's screen as a second display. That one is never covered.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && event.displayId > Display.DEFAULT_DISPLAY) return
@@ -117,7 +125,7 @@ class BlockerService : AccessibilityService() {
         fun turnOff() { connected?.disableSelf() }
 
         /** A lock can start while a blocked app is open, such as from the Quick Settings button. */
-        fun recheck() { connected?.run { handler.post { look() } } }
+        fun recheck() { connected?.run { handler.post { Trouble.guard("app blocking") { look() } } } }
     }
 }
 
@@ -130,7 +138,7 @@ class QuietService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         connected = this
-        settle()
+        Trouble.guard("hiding notifications") { settle() }
     }
 
     override fun onListenerDisconnected() {
@@ -143,8 +151,11 @@ class QuietService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        Repo.tick()
-        if (Repo.blocks(sbn.packageName) && sbn.isClearable) hide(sbn)
+        // Android refuses all of this for a moment when it is about to disconnect the service.
+        Trouble.guard("hiding notifications") {
+            Repo.tick()
+            if (Repo.blocks(sbn.packageName) && sbn.isClearable) hide(sbn)
+        }
     }
 
     private fun settle() {
@@ -157,7 +168,7 @@ class QuietService : NotificationListenerService() {
         // They already had their chance to buzz. Without this, a whole lock's worth would sound at once.
         requestListenerHints(HINT_HOST_DISABLE_NOTIFICATION_EFFECTS)
         main.removeCallbacksAndMessages(LOUD)
-        main.postDelayed({ requestListenerHints(0) }, LOUD, QUIET_FOR)
+        main.postDelayed({ Trouble.guard("hiding notifications") { requestListenerHints(0) } }, LOUD, QUIET_FOR)
         // Android has no "wake up now" for apps like this one, but a new snooze replaces the old one.
         back.forEach { snoozeNotification(it.key, 1) }
         Hidden.woke(back)
@@ -186,7 +197,7 @@ class QuietService : NotificationListenerService() {
         private var connected: QuietService? = null
 
         /** Hides what is blocked now, and brings back what no longer is. */
-        fun sweep() { connected?.run { main.post { settle() } } }
+        fun sweep() { connected?.run { main.post { Trouble.guard("hiding notifications") { settle() } } } }
     }
 }
 

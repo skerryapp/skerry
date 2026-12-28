@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 
 const val QR = "Printed QR code"
 
@@ -59,7 +60,7 @@ fun QrPage(a: MainActivity, state: State) = Page(
         Card("No printer?", "Send the code to your computer, such as in an email to yourself. Open it there and scan it from that screen. A computer you have to walk to works best.", "Send to a computer", { a.sendCode(text) })
         if (done != null) Text("This code locks and unlocks your phone. $SCAN_HOW If you lose it, print or send it again here. During a lock you can't open this page.", color = Muted)
         else {
-            Text("Your code works once you've scanned it, from the paper or the computer. You'll find it under Tags, also to print or send it again later.", color = Muted)
+            Text("Your code works once you've scanned it, from the paper or the computer. You'll find it in the Settings tab, under \"$TAGS\", also to print or send it again later.", color = Muted)
             val due = remember(a.refresh) { state.waitingFor(a.codeKey(text), SteadyClock.now(), Repo.zone()).joinToString(", ") { it.label } }
             if (due.isNotEmpty()) Card("On right now: $due", "Once you've scanned the code, your phone locks. Scan it again to unlock it early.")
             Button(a::scan, Modifier.fillMaxWidth()) { Text("Scan to finish") }
@@ -106,14 +107,42 @@ fun UnfinishedCode(a: MainActivity) {
     }
 }
 
+/** The new code in the setup: print it, then scan it. It stays the same one until it's scanned, also when you come back days later. */
+@Composable
+fun SetupCode(a: MainActivity, step: Step, code: String, onBack: () -> Unit) = SetupPage(step, "Print it, then scan it", "Your code works once you've scanned it, from the paper or from a computer screen.", onBack, "Now scan it", { a.scan(true) }) {
+    HideFromRecents(a)
+    a.message?.let { Text(it, color = Accent) }
+    Image(remember(code) { QrCode.picture(code, 720).asImageBitmap() }, "Your code", Modifier.width(180.dp).clip(RoundedCornerShape(14.dp)).align(Alignment.CenterHorizontally))
+    Button({ a.printCode(code) }, Modifier.fillMaxWidth()) { Text("Print") }
+    OutlinedButton({ a.sendCode(code) }, Modifier.fillMaxWidth()) { Text("No printer? Send to a computer") }
+    Text("Delete it from your phone once you've scanned it, also from the message. A picture of it unlocks your phone just as well.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** How long the camera looks for a new code before it offers help. */
+private const val HELP_AFTER = 15_000L
+
+@Composable
+private fun ScanHelp(a: MainActivity) {
+    val late by produceState(false) { delay(HELP_AFTER); value = true }
+    val code = remember { Repo.newCode }
+    if (!late || code == null) return
+    Text("Not working? Use more light, hold it flatter, or turn up the computer's screen.", color = Muted, textAlign = TextAlign.Center)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        OutlinedButton({ a.printCode(code) }) { Text("Print again") }
+        OutlinedButton({ a.sendCode(code) }) { Text("Send to a computer") }
+        if (a.hasNfc) OutlinedButton({ a.place = Repo.codeName; a.startPairing() }) { Text("Use a tag instead") }
+    }
+}
+
 @Composable
 fun Scan(a: MainActivity) = Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
     val allowed = remember(a.refresh) { a.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
     LaunchedEffect(allowed) { if (!allowed && !a.cameraDenied) a.allowCamera() }
-    Text("Point your camera at your code", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text(if (a.scanNew) "Now scan it" else "Point your camera at your code", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
     if (allowed) Camera(a, Modifier.weight(1f).aspectRatio(3f / 4f).clip(RoundedCornerShape(18.dp)))
     else Card("${BuildConfig.APP_NAME} needs the camera for this", "It only looks for the code. No picture is kept, and nothing leaves your phone.", "Allow the camera", a::allowCamera, "App info".takeIf { a.cameraDenied && !Repo.state.value.locked }, a::openAppInfo)
-    Text(a.message.orEmpty(), color = Accent, textAlign = TextAlign.Center)
+    a.message.orEmpty().let { if (it.isNotEmpty() || !Repo.guide) Text(it, color = Accent, textAlign = TextAlign.Center) }
+    if (Repo.guide && a.scanNew && allowed) ScanHelp(a)
 }
 
 @Composable

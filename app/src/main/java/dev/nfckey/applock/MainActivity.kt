@@ -27,10 +27,10 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlin.concurrent.thread
 
-enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, SUGGEST, NAME, MORE, MOVE, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, SWITCH_ON, QR, SCAN, FIND_TAG }
+enum class Screen { HOME, ACTIVITY, HELP, MODES, APPS, KEYS, PAIR, EDIT_SCHEDULE, LISTENING, BACKUP, PERMISSIONS, LICENSES, PRIVACY, ALWAYS_ON, NAME, SETTINGS, MOVE, DRIVING, DRIVING_CARS, GUIDE, QUESTIONS, CONTACT, ABOUT, EMERGENCY, LABS, PAUSE_APPS, LIMITS, SWITCH_ON, REPORT, QR, SCAN, }
 
-/** The pages that only tell you something, so they stay open while locked. */
-val READING = setOf(Screen.ACTIVITY, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY)
+/** The pages that stay open while locked: they only tell you something, or show only what can be changed then. */
+val READING = setOf(Screen.ACTIVITY, Screen.SETTINGS, Screen.HELP, Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY, Screen.REPORT)
 
 class MainActivity : NfcActivity() {
     var screen by mutableStateOf(Screen.HOME)
@@ -102,6 +102,12 @@ class MainActivity : NfcActivity() {
         }
     }
 
+    private val askWhereToReport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { to ->
+        if (to != null) message = if (Report.save(this, to, reportNames)) "Saved. You can attach it to an email to $CONTACT.".also { Repo.reportOut = true } else "That didn't work. Try another place."
+    }
+    /** Whether the report names your apps. */
+    var reportNames by mutableStateOf(false)
+    fun saveReport() = askWhereToReport.launch(Report.FILE)
     fun saveAppList() = askWhereToList.launch(AppListFile.NAME)
     fun saveSetup() = askWhereToSave.launch(SetupFile.NAME)
     fun loadSetup() = askWhatToLoad.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
@@ -115,7 +121,7 @@ class MainActivity : NfcActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A change of colors, also by itself when Sleep begins or ends, restarts this screen: come back to the same page.
-        savedInstanceState?.getString("screen")?.let { saved -> READING.plus(Screen.MORE).find { it.name == saved } }?.let { screen = it }
+        savedInstanceState?.getString("screen")?.let { saved -> READING.find { it.name == saved } }?.let { screen = it }
         setContent { LockTheme { LockUi(this) } }
         lifecycleScope.launch { closePrintOnLock() }
         if (savedInstanceState == null && !askedForMore(intent) && !openedByTile(intent) && !openedByInvite(intent) && !askedToPick(intent)) readFrom(intent)
@@ -132,6 +138,11 @@ class MainActivity : NfcActivity() {
         printing = false
         sending = false
         Repo.tick()
+        // You may have just allowed it in Settings.
+        Night.set(this, Repo.state.value)
+        Dark.set(this, Repo.state.value)
+        // Android always lets an app that you have open start the backup.
+        Backup.checkSoon(this)
         refresh++
     }
 
@@ -149,6 +160,11 @@ class MainActivity : NfcActivity() {
     private var moreFor: String? = null
 
     private fun askedForMore(intent: Intent): Boolean {
+        if (intent.hasExtra(SCAN_NOW)) {
+            setIntent(Intent(Intent.ACTION_MAIN))
+            if (Repo.state.value.locked && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) { screen = Screen.HOME; scan() }
+            return true
+        }
         val app = intent.getStringExtra(MORE) ?: return false
         setIntent(Intent(Intent.ACTION_MAIN))
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
@@ -170,6 +186,9 @@ class MainActivity : NfcActivity() {
 
     companion object {
         private const val PICK = "pick"
+        private const val SCAN_NOW = "scan"
+        /** Opens the camera during a lock, for the printed code. */
+        fun scanNow(from: android.content.Context): Intent = open(from, false).putExtra(SCAN_NOW, true)
         private const val MORE = "more"
         /** Opens the camera, to give [app] more time with a printed code. */
         fun scanFor(from: android.content.Context, app: String): Intent = open(from, false).putExtra(MORE, app)
@@ -182,16 +201,6 @@ class MainActivity : NfcActivity() {
         firstScan = null
         message = null
         screen = Screen.PAIR
-    }
-
-    /** Where [FindTag] was opened from. */
-    var tagFrom = Screen.HOME
-        private set
-
-    fun findTag() {
-        tagFrom = screen
-        message = null
-        screen = Screen.FIND_TAG
     }
 
     override fun onTag(tag: ScannedTag) {
@@ -279,6 +288,17 @@ class MainActivity : NfcActivity() {
         screen = Screen.QR
     }
 
+    /** Where the tag that's about to be added will be kept, if that was asked before. */
+    var place: String? = null
+
+    /** The code of the setup. One that was made before but never scanned is used, as it may be on paper already. */
+    fun newCode(place: String) {
+        codeId = null
+        Repo.codeName = place
+        if (Repo.newCode == null) Repo.newCode = QrCode.make()
+        refresh++
+    }
+
     fun finishLater() {
         message = "${Repo.codeName} is saved. It works once you've scanned it."
         screen = Screen.KEYS
@@ -286,7 +306,13 @@ class MainActivity : NfcActivity() {
 
     fun codeKey(text: String) = Key(QrCode.keyId(text), Repo.codeName, QrCode.DETAILS)
 
-    fun scan() {
+    /** The camera looks for the code that was just made, and not for one to unlock with. */
+    var scanNew = false
+        private set
+
+    fun scan() = scan(screen == Screen.QR)
+    fun scan(new: Boolean) {
+        scanNew = new
         moreFor = null
         scanFrom = if (screen == Screen.QR) Screen.QR else Screen.HOME
         message = null
@@ -298,7 +324,7 @@ class MainActivity : NfcActivity() {
     fun onCode(text: String) {
         if (screen != Screen.SCAN) return
         val id = QrCode.keyId(text)
-        if (scanFrom == Screen.QR) {
+        if (scanNew) {
             if (text != Repo.newCode) { message = "That isn't the code you just made."; return }
             if (Repo.state.value.locked) return
             buzz(true)
@@ -329,7 +355,7 @@ class MainActivity : NfcActivity() {
                 val key = Key(tag.keyId, nextName(Repo.state.value), tag.details)
                 firstScan = null
                 buzz(true)
-                newKey = key
+                place.takeIf { Repo.guide }.let { if (it == null) newKey = key else addKey(key.copy(name = it)) }
             }
         }
     }
@@ -337,7 +363,10 @@ class MainActivity : NfcActivity() {
     fun addKey(key: Key) {
         newKey = null
         if (key.printed) { Repo.keepCode(key.id); QrCode.forget(this) }
-        askSpare = Repo.state.value.keys.isEmpty()
+        else if (Repo.guide) Repo.newCode = null // It was a tag after all.
+        place = null
+        // In the setup one is enough to think of.
+        askSpare = Repo.state.value.keys.isEmpty() && !Repo.guide
         Repo.setUp { s, now, zone -> s.addKey(key, now, zone) }
         screen = if (Repo.guide) Screen.HOME else Screen.KEYS
         message = if (Repo.state.value.locked || Repo.guide) null else if (key.printed) "${key.name} added. It locks and unlocks your phone." else "${key.name} added."
@@ -365,7 +394,7 @@ class MainActivity : NfcActivity() {
     }
 
     fun editSchedule(s: Schedule) {
-        val from = if (screen == Screen.APPS || screen == Screen.DRIVING || screen == Screen.LISTENING) screen else Screen.MODES
+        val from = if (screen == Screen.APPS || screen == Screen.DRIVING || screen == Screen.LISTENING || screen == Screen.HOME) screen else Screen.MODES
         suggestSchedule(s)
         editingFrom = from
     }
@@ -391,7 +420,7 @@ class MainActivity : NfcActivity() {
 
     fun openInvite() {
         val state = Repo.state.value
-        val mode = state.usable.run { find { it.isOutside } ?: firstOrNull() } ?: return
+        val mode = state.planMode() ?: return
         val s = Invite.read(Repo.invite, SteadyClock.now(), Repo.zone(), mode.id) ?: return
         if (state.locked || welcome) return
         suggestSchedule(s)
@@ -431,7 +460,7 @@ class MainActivity : NfcActivity() {
         val state = Repo.state.value
         if (s in state.schedules) return true
         if (state.problem(s) != null) return false
-        Repo.setUp { it, now, zone -> it.saveSchedule(s, now, zone) }
+        Repo.setUp { it, now, zone -> it.changeTimes(s, now, zone) }
         return true
     }
 
@@ -465,9 +494,11 @@ class MainActivity : NfcActivity() {
         val id = if (Repo.state.value.noMode) FIRST_MODE else UUID.randomUUID().toString()
         Repo.edit { it.addMode(suggestion, id, name) }
         editMode(id)
-        suggestSchedule(suggestion?.schedule(id) ?: Repo.state.value.anotherTime(id))
+        // Its page asks when, so there is nothing to go through first.
+        if (suggestion == Suggestion.SIMPLE) return Repo.edit { s -> s.editMode(id) { it.copy(draft = false) } }
+        suggestSchedule(suggestion?.let { Repo.state.value.suggested(it, id) } ?: Repo.state.value.anotherTime(id))
         settingUp = true
-        byItself = suggestion?.timed == true
+        byItself = true
     }
 
     /** Adds the mode for good. With nothing ticked, [askSave] comes first. */
@@ -540,7 +571,7 @@ class MainActivity : NfcActivity() {
 
     /** Opens the phone's email app; without one, copies the address instead. Nothing is sent from here. */
     fun email(address: String) {
-        val subject = Uri.encode("${BuildConfig.APP_NAME} feedback")
+        val subject = Uri.encode("About ${BuildConfig.APP_NAME}")
         val body = Uri.encode("\n\n${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}")
         try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$address?subject=$subject&body=$body"))) }
         catch (_: ActivityNotFoundException) { copy(address) }

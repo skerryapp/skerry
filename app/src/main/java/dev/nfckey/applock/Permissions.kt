@@ -34,7 +34,7 @@ val OPTIONAL = listOf(
     Permission("Usage access", "Compares your screen time with your locked time on the Activity tab, saves which apps you use, how long and at what hour, keeps to any daily time limits you set, and lets \"Keep blocking if it stops\" see which app is open. All of it stays on this phone.", P + "PACKAGE_USAGE_STATS"),
     Permission("Display over other apps", "Lets $APP cover a blocked app if app blocking ever stops.", P + "SYSTEM_ALERT_WINDOW"),
     Permission("Camera", "Reads the QR code you printed, if you use one instead of a tag. It's only on while you scan, and no picture is kept.", P + "CAMERA"),
-    Permission("Do Not Disturb access", "Turns the screen black and white during a lock, if you switch that on. It isn't offered on Samsung phones, because they stay in color. Android ties this to Do Not Disturb, but $APP never silences anything.", P + "ACCESS_NOTIFICATION_POLICY"),
+    Permission("Do Not Disturb access", "Turns on Do Not Disturb, a dark screen or black and white while Sleep is on, if you switch those on. Black and white isn't offered on Samsung phones, because they stay in color. You choose who can still call. $APP doesn't see who calls you.", P + "ACCESS_NOTIFICATION_POLICY"),
     Permission("Notifications", "Warns you if app blocking stops. $APP sends no other notifications.", P + "POST_NOTIFICATIONS"),
 )
 val AUTOMATIC = listOf(
@@ -42,7 +42,7 @@ val AUTOMATIC = listOf(
     Permission("Foreground service", "Keeps apps blocked during a lock, if app blocking ever stops.", P + "FOREGROUND_SERVICE", P + "FOREGROUND_SERVICE_SPECIAL_USE"),
     Permission("Vibration", "Buzzes when your tag is read and when you lock.", P + "VIBRATE"),
     Permission("Advanced Protection status", "Warns you if this Android security setting is on, because it can stop $APP from blocking. Android 16 and later.", P + "QUERY_ADVANCED_PROTECTION_MODE"),
-    Permission("Lock button in the swipe-down panel", "Lets Android show it in the panel you swipe down.", P + "BIND_QUICK_SETTINGS_TILE"),
+    Permission("Swipe-down button", "Lets Android show it in the panel you swipe down.", P + "BIND_QUICK_SETTINGS_TILE"),
     Permission("Internal", "Added by Android's own building blocks. It keeps other apps from sending messages to $APP, and gives access to nothing.", BuildConfig.APPLICATION_ID + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"),
 )
 

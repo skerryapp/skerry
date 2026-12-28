@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,25 +28,30 @@ import java.util.concurrent.Executors
 const val LIMITS = "Daily time limits"
 
 /** An app opens for this many [minutes] a day. From the moment [from] on it's [next] instead, where 0 means no limit anymore. */
-data class Limit(val app: String, val minutes: Int, val next: Int? = null, val from: Long = 0) {
+data class Limit(val app: String, val minutes: Int, val next: Int? = null, val from: Long = 0, /** When it was set for an app without one. */ val added: Long = 0) {
     fun at(now: Long) = if (next != null && now >= from) next else minutes
 }
 
 private fun tomorrow(now: Long, zone: ZoneId) = now.toDate(zone).span(zone).end
 
+/** How long a new limit can still be changed freely, for a tap by mistake. */
+private const val SECOND_THOUGHTS = 5 * 60_000L
+
 /** Less time counts at once. More time, or none at all (0), waits until tomorrow, so that it's no way out of today's limit. */
 fun State.setLimit(app: String, minutes: Int, now: Long, zone: ZoneId): State {
-    val old = limits.find { it.app == app }?.at(now) ?: 0
+    val limit = limits.find { it.app == app }
+    val old = limit?.at(now) ?: 0
+    val added = if (old == 0) now else limit!!.added
     // Without a key nothing is limited yet, so there is nothing to get out of.
-    val looser = old > 0 && keys.isNotEmpty() && (minutes == 0 || minutes > old)
-    val new = if (looser) Limit(app, old, minutes, tomorrow(now, zone)) else Limit(app, minutes).takeIf { minutes > 0 }
+    val looser = old > 0 && keys.isNotEmpty() && (minutes == 0 || minutes > old) && now - added > SECOND_THOUGHTS
+    val new = if (looser) Limit(app, old, minutes, tomorrow(now, zone), added) else Limit(app, minutes, added = added).takeIf { minutes > 0 }
     return copy(limits = (limits.filter { it.app != app } + listOfNotNull(new)).sortedBy { it.app })
 }
 
 /** Brings the limits up to date. One for an app that was put in Always On since goes away tomorrow, like any other you take off. */
 fun State.limitsDue(now: Long, zone: ZoneId): State {
     if (limits.isEmpty() && extraTime.isEmpty()) return this
-    val due = copy(limits = limits.mapNotNull { l -> Limit(l.app, l.at(now)).takeIf { it.minutes > 0 }?.let { if (l.next == null || now >= l.from) it else l } }, extraTime = extraTime.filterValues { it > now })
+    val due = copy(limits = limits.mapNotNull { l -> l.copy(minutes = l.at(now), next = null, from = 0).takeIf { it.minutes > 0 }?.let { if (l.next == null || now >= l.from) it else l } }, extraTime = extraTime.filterValues { it > now })
     return due.limits.filter { it.app in alwaysOn && it.next != 0 }.fold(due) { s, l -> s.setLimit(l.app, 0, now, zone) }
 }
 
@@ -129,8 +133,11 @@ object Limits {
 
 private val CHOICES = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120, 180)
 
-/** "30 min a day", and what it will be if that was changed. */
-fun Limit.label() = "${minutesLabel(minutes)} a day" + when (next) { null -> ""; 0 -> ", none from tomorrow"; else -> ", ${minutesLabel(next)} from tomorrow" }
+/** What one tap sets. */
+private const val USUAL = 30
+
+/** What it will be, if that was changed. */
+fun Limit.later() = when (next) { null -> ""; 0 -> ", no limit from tomorrow"; else -> ", ${minutesLabel(next)} from tomorrow" }
 
 @Composable
 fun LimitsPage(a: MainActivity, state: State) {
@@ -145,25 +152,26 @@ fun LimitsPage(a: MainActivity, state: State) {
         item {
             Text(LIMITS, Modifier.padding(top = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Give an app a set time for each day. Once it's used up, that app stays closed until midnight, and the rest of your phone works as always.\n\n" +
-                    "Your tag or printed code gives it ${minutesLabel(DEFAULT_UNLOCK)} more. Less time counts right away. More time, or no limit, counts from tomorrow.", color = Muted,
+                "When the time is up, the app is blocked until midnight. Your tag or printed code gives it ${minutesLabel(DEFAULT_UNLOCK)} more.", color = Muted,
             )
             if (!allowed) Box(Modifier.padding(top = 16.dp)) {
                 Card("Turn on usage access first", "${BuildConfig.APP_NAME} needs it to know how long an app was open today. Find ${BuildConfig.APP_NAME} in the list and switch it on.", "Turn on", a::openUsageAccess)
             } else if (state.keys.isEmpty()) Text("Limits start once you've added a tag or a printed code.", Modifier.padding(top = 12.dp), color = Accent)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)
         }
-        for ((title, group) in listOf("With a limit" to with, "Tap an app to add one" to without)) if (group.isNotEmpty()) {
+        val (suggested, rest) = without.partition { it.tempting }
+        for ((title, group) in listOf("With a limit" to with, "Suggested" to suggested, "Other apps" to rest)) if (group.isNotEmpty()) {
             item(key = title) { Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp), color = Accent, fontWeight = FontWeight.SemiBold) }
             items(group, key = { it.pkg }) { e ->
                 val limit = state.limits.find { it.app == e.pkg }
-                Row(Modifier.fillMaxWidth().clickable(enabled = allowed) { choosing = e }.heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Image(e.icon, null, Modifier.size(40.dp))
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(e.label)
-                        if (limit != null) Text(limit.label(), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        if (limit != null) Text("${minutesLabel(((used[e.pkg] ?: 0) / 60_000).toInt())} used today" + limit.later(), color = Muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (limit != null && allowed) Text("${minutesLabel(((used[e.pkg] ?: 0) / 60_000).toInt())} today", color = Accent, style = MaterialTheme.typography.bodyMedium)
+                    if (limit != null) Button({ choosing = e }, enabled = allowed) { Text(minutesLabel(limit.minutes)) }
+                    else OutlinedButton({ Repo.edit { it.setLimit(e.pkg, USUAL, SteadyClock.now(), Repo.zone()) } }, enabled = allowed) { Text("+ ${minutesLabel(USUAL)}") }
                 }
             }
         }
@@ -176,6 +184,7 @@ fun LimitsPage(a: MainActivity, state: State) {
             title = { Text("${e.label}, each day") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Less time counts right away. More time, or no limit, counts from tomorrow.", Modifier.padding(bottom = 8.dp))
                     (listOf(0) + CHOICES).forEach { m ->
                         Row(
                             Modifier.fillMaxWidth().selectable(now == m, role = Role.RadioButton) { Repo.edit { it.setLimit(e.pkg, m, SteadyClock.now(), Repo.zone()) }; choosing = null }.padding(vertical = 12.dp),

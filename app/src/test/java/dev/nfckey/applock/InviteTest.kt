@@ -79,12 +79,12 @@ class InviteTest {
         assertEquals("w", Repo.state.value.schedules.single().mode); assertNull(Repo.invite); assertFalse(a.invited)
     }
 
-    @Test fun waitsWhileLockedOrWithoutAMode() {
+    @Test fun waitsWhileLocked() {
         phone(work); Repo.lockNow("w"); assertTrue(Repo.state.value.locked)
         val a = open(link())
         assertEquals(Screen.HOME, a.screen); assertNotNull(Repo.invite); assertTrue(Repo.state.value.locked); assertTrue(Repo.state.value.schedules.isEmpty())
         phone(); val b = open(link())
-        assertEquals(Screen.HOME, b.screen); assertNotNull(Repo.invite)
+        assertEquals("Simple Phone is always there", Screen.EDIT_SCHEDULE, b.screen); assertNotNull(Repo.invite)
         phone(work); val c = open("skerry://together/nonsense")
         assertEquals(Screen.HOME, c.screen); assertNull(Repo.invite); assertNotNull(c.message)
     }

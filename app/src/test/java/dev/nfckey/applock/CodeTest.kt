@@ -28,15 +28,15 @@ class CodeTest {
         val code = QrCode.make(); Repo.newCode = code
         assertEquals("QR code", Repo.codeName)
         a.screen = Screen.KEYS; a.makeCode()
-        a.scan(); assertEquals(Screen.QR, back()); assertEquals(Screen.KEYS, back()); assertEquals(Screen.MORE, back())
+        a.scan(); assertEquals(Screen.QR, back()); assertEquals(Screen.KEYS, back()); assertEquals(Screen.SETTINGS, back())
         assertEquals("leaving keeps it", code, Repo.newCode)
         a.openCode(); a.finishLater(); assertEquals(Screen.KEYS, a.screen); assertEquals(code, Repo.newCode)
-        a.openCode(); assertEquals(Screen.KEYS, back()); assertEquals(Screen.HOME, back().let { if (it == Screen.MORE) back() else it })
+        a.openCode(); assertEquals(Screen.KEYS, back()); assertEquals(Screen.HOME, back().let { if (it == Screen.SETTINGS) back() else it })
         assertEquals("no locking without a key", Tap.NO_KEY, Repo.lockNow()); assertFalse(Repo.state.value.locked)
         // With a tag it can lock, and the unfinished code is no way out.
-        Repo.update { it.copy(keys = listOf(Key("k", "Fridge", ""))) }; Repo.lockNow(); assertTrue(Repo.state.value.locked)
+        Repo.update { it.copy(keys = listOf(Key("k", "Fridge", ""))) }; Repo.lockNow("w"); assertTrue(Repo.state.value.locked)
         a.screen = Screen.HOME; a.scan(); a.onCode(code); assertTrue(Repo.state.value.locked)
-        a.screen = Screen.QR; Repo.update { it.unlock() }; wait(); a.openCode(); wait(); Repo.lockNow(); wait()
+        a.screen = Screen.QR; Repo.update { it.unlock() }; wait(); a.openCode(); wait(); Repo.lockNow("w"); wait()
         assertEquals("never on screen during a lock", Screen.HOME, a.screen)
     }
 }

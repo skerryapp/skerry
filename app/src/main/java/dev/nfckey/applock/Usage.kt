@@ -117,6 +117,10 @@ object Usage {
     const val HISTORY = "history.csv"
     /** See [modeChange]. */
     const val MODES = "modes.csv"
+    /** See [lockEvent]. */
+    const val EVENTS = "events.csv"
+    /** What you did at each pause before an app: see [Breather.note]. */
+    const val PAUSES = "pauses.csv"
     private const val DAYS = "screentime.csv"
     /**
      * "date,app,milliseconds,of which locked,hour", with a line for each hour in which the app was used. Up to 0.20 there
@@ -187,6 +191,8 @@ object Usage {
         val events = events(context, day.start - 6 * 3_600_000, now)
         return apps.associateWith { pkg -> screenSpans(events.filter { it.pkg == pkg || it.kind == UseEvent.Kind.SCREEN_OFF }, now).sumOf { overlap(it, day) } }
     }
+
+    fun read(context: Context, name: String) = runCatching { lines(context, name) }.getOrDefault(emptyList())
 
     private fun lines(context: Context, name: String) = File(context.filesDir, name).let { if (it.exists()) it.readLines() else emptyList() }
 

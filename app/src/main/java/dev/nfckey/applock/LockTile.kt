@@ -23,14 +23,15 @@ class LockTile : TileService() {
 
     override fun onClick() {
         val state = Repo.state.value
-        if (state.locked) return open(false)
+        // Straight to the camera, to spare whoever walked to their code a few taps. It shows nothing that unlocks.
+        if (state.locked) return if (state.keys.any { it.printed }) open(MainActivity.scanNow(this), 3) else open(false)
         when (Repo.lockNow()) { Tap.LOCKED -> show(); Tap.PICK_MODE -> open(true); else -> open(false) }
     }
 
     private fun show() = qsTile?.run {
         val s = Repo.state.value
         val (modes, until) = s.byHand(SteadyClock.now(), Repo.zone())
-        val names = if (until != null || modes.size < 2) modes.joinToString(" and ") { it.name } else "Pick a mode"
+        val names = if (until != null || modes.size < 2) modes.joinToString(" and ") { it.name } else LOCK_NOW
         state = if (s.locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         val none = if (s.onlyDevices) "Add a mode" else "No mode yet"
         subtitle = if (s.locked) "Locked" else names.ifEmpty { none }
@@ -38,15 +39,19 @@ class LockTile : TileService() {
         updateTile()
     }
 
+    private fun open(pick: Boolean) = open(MainActivity.open(this, pick), if (pick) 2 else 1)
+
     @SuppressLint("StartActivityAndCollapseDeprecated") // The replacement needs Android 14.
-    private fun open(pick: Boolean) {
-        val app = MainActivity.open(this, pick)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startActivityAndCollapse(PendingIntent.getActivity(this, if (pick) 2 else 1, app, PendingIntent.FLAG_IMMUTABLE))
+    private fun open(app: Intent, code: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startActivityAndCollapse(PendingIntent.getActivity(this, code, app, PendingIntent.FLAG_IMMUTABLE))
         else @Suppress("DEPRECATION") startActivityAndCollapse(app)
     }
 
     companion object {
         fun refresh(context: Context) { runCatching { requestListeningState(context, ComponentName(context, LockTile::class.java)) } }
+
+        /** Whether Android can add it for you. */
+        val canAdd get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
         /** Android's own question, on 13 and later. False if this phone can't ask. */
         fun add(context: Context, onDone: () -> Unit): Boolean {

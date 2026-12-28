@@ -31,8 +31,11 @@ import java.time.ZoneId
 class LockApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Trouble.init(this)
         Repo.init(this)
         Backup.schedule(this)
+        // Whatever started this app, such as Android bringing it back in the middle of a lock.
+        Backup.checkSoon(this)
     }
 }
 
@@ -51,7 +54,9 @@ object Repo {
         Hidden.init(prefs)
         invite = prefs.getString("invite", null)
         guide = prefs.getBoolean("guide", false)
+        guideAgain = prefs.getBoolean("guideAgain", false)
         askStart = prefs.getBoolean("askStart", false)
+        if (!prefs.contains("state")) prefs.edit { putBoolean("darkSleep", true) }
         // Only a fresh install gets the welcome screen, not an update.
         if (!prefs.contains("welcomed")) welcomed = prefs.contains("state")
         // Up to 0.24 nobody was asked. Whoever has blocking on in an older version keeps it.
@@ -61,7 +66,9 @@ object Repo {
         flow.value = prefs.getString("state", null)?.let { saved ->
             // Whatever an update changed is saved at once: later on, more apps may be installed.
             State.fromJson(saved).openLists(::apps).also { s -> s.toJson().let { if (it != saved) prefs.edit(commit = true) { putString("state", it) } } }
-        } ?: State(drivingOffUntil = FOREVER, alwaysOn = setOfNotNull(texting())) // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
+        } ?: State(drivingOffUntil = FOREVER, night = true).orSimple().let { s -> s.editMode(FIRST_MODE) { it.copy(allowed = essentials()) } } // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
+        // Up to 0.31 the camera was in these lists.
+        cameraApp()?.let { pkg -> flow.value = flow.value.unlisted(pkg) }
         // Up to 0.27 the modes weren't written down, so this is where counting them starts.
         File(app.filesDir, Usage.MODES).let { file ->
             val line = modeLine(flow.value, SteadyClock.now())
@@ -74,11 +81,18 @@ object Repo {
         QrCode.forget(app)
         Gray.tidy(app)
         Gray.set(app, flow.value.grayNow)
+        Night.set(app, flow.value)
+        Dark.set(app, flow.value)
         claimTags()
+        // Whoever was in the middle of the setup of an older version, with everything in place already.
+        if (guide && guidePage == null && complete()) guide(false)
     }
 
-    /** The app this phone texts with, which also gets login codes. On a new phone it's in Always On from the start. */
+    /** The app this phone texts with, which also gets login codes. On a new phone it's in Daytime from the start. */
     fun texting(): String? = Telephony.Sms.getDefaultSmsPackage(app)
+
+    /** What a simple phone does besides calls, alarms and photos: texts and music. Ticked from the start on a new phone. */
+    private fun essentials() = setOfNotNull(texting()) + find(AppKinds::audio)
 
     /** Ticks what can navigate or play under Driving, and what can play under Headphones, once. */
     fun fillBuiltIn() {
@@ -124,28 +138,42 @@ object Repo {
             showLook()
         }
 
-    /** The colors in use: the ones you chose, but always dark during Sleep. */
+    /** Whether the screen goes dark while Sleep is on. Whoever updates keeps what they had. */
+    var darkSleep: Boolean
+        get() = prefs.getBoolean("darkSleep", false)
+        set(value) {
+            prefs.edit { putBoolean("darkSleep", value) }
+            showLook()
+            if (value) Dark.set(app, flow.value) else Dark.forget(app)
+        }
+
+    /** The colors in use: the ones you chose, except for [darkSleep]. */
     private var shown: Look? = null
     private fun showLook() {
-        val now = if (flow.value.asleep(SteadyClock.now(), zone()) != null) Look.DARK else look
+        val now = if (darkSleep && flow.value.asleep(SteadyClock.now(), zone()) != null) Look.DARK else look
         if (now == shown) return
         shown = now
         app.getSystemService(UiModeManager::class.java).setApplicationNightMode(now.mode)
     }
 
-    /** Whether the guided setup is showing in place of the Lock tab. */
+    /** Whether the guided setup is showing in place of everything else. */
     var guide by mutableStateOf(false)
         private set
-    fun guide(on: Boolean) {
+    /** Opened from Settings, so it asks only for what is missing, and going back leaves it. */
+    var guideAgain = false
+        private set
+    fun guide(on: Boolean, again: Boolean = false) {
         guide = on
-        prefs.edit { putBoolean("guide", on); if (on) remove("guideRead").remove("guideSkipped") }
+        guideAgain = on && again
+        prefs.edit { putBoolean("guide", on).putBoolean("guideAgain", guideAgain).remove("guidePage") }
     }
-    var guideRead: Boolean
-        get() = prefs.getBoolean("guideRead", false)
-        set(value) = prefs.edit { putBoolean("guideRead", value) }
-    var guideSkipped: Set<String>
-        get() = prefs.getStringSet("guideSkipped", null).orEmpty().toSet()
-        set(value) = prefs.edit { putStringSet("guideSkipped", value) }
+    /** The page of the setup you were on, to come back to it after closing the app. */
+    var guidePage: String?
+        get() = prefs.getString("guidePage", null)
+        set(value) = prefs.edit { putString("guidePage", value) }
+
+    /** Whether everything the setup asks for is there. */
+    fun complete() = blockerOn() && protectionSettled() && flow.value.let { it.keys.isNotEmpty() && it.hasDayAndNight }
 
     /** Whether to ask when to start: a schedule was set up in the middle of its hours. Kept, because setting up may leave the app. */
     var askStart by mutableStateOf(false)
@@ -210,11 +238,14 @@ object Repo {
         claimTags()
     }
 
+    /** Nothing starts by itself in the middle of the first setup, such as when you go to bed halfway through it. Its last page asks when to start. */
+    private fun State.waiting(now: Long, zone: ZoneId) = if (guide && !guideAgain && !active) holdSchedules(now, zone) else this
+
     @Synchronized
     fun update(change: (State) -> State) {
         val now = SteadyClock.now()
         val zone = zone()
-        val next = change(flow.value.reconcile(now, zone)).reconcile(now, zone).limitsDue(now, zone).track(ZoneId.systemDefault().id, ::apps)
+        val next = change(flow.value.waiting(now, zone).reconcile(now, zone)).reconcile(now, zone).limitsDue(now, zone).orSimple().track(ZoneId.systemDefault().id, ::apps)
         if (next == flow.value) return
         prefs.edit(commit = true) { putString("state", next.toJson()) }
         val justLocked = next.locked && !flow.value.locked
@@ -222,9 +253,12 @@ object Repo {
         val tileChanged = next.locked != flow.value.locked || next.modes != flow.value.modes || next.schedules != flow.value.schedules
         endedSession(flow.value, next, now)?.let { File(app.filesDir, Usage.HISTORY).appendText("$it\n") }
         modeChange(flow.value, next, now)?.let { File(app.filesDir, Usage.MODES).appendText("$it\n") }
+        lockEvent(flow.value, next, now)?.let { File(app.filesDir, Usage.EVENTS).appendText("$it\n") }
         flow.value = next
         showLook()
         Gray.set(app, next.grayNow)
+        Night.set(app, next)
+        Dark.set(app, next)
         if (tileChanged && tileAdded) LockTile.refresh(app)
         if (justLocked) {
             asked()
@@ -249,6 +283,33 @@ object Repo {
         get() = prefs.getBoolean("tile", false)
         set(value) = prefs.edit { putBoolean("tile", value) }
 
+    /** The minutes last chosen for a lock by hand, or null for until you unlock. */
+    var lockFor: Int?
+        get() = prefs.getInt("lockFor", 60).takeIf { it > 0 }
+        set(value) = prefs.edit { putInt("lockFor", value ?: 0) }
+
+    /** When an app that waits before it opens was last in front: see [Breather]. */
+    fun lastSeen(pkg: String) = prefs.getLong("seen:$pkg", 0).takeIf { it != 0L }
+    fun seen(pkg: String, now: Long) = prefs.edit { putLong("seen:$pkg", now) }
+
+    /** Your own ideas that the pause has shown already. */
+    var ideasShown: Set<String>
+        get() = prefs.getStringSet("ideasShown", null).orEmpty().toSet()
+        set(value) = prefs.edit { putStringSet("ideasShown", value) }
+
+    /** Whether a report was taken along and [ReportPage] still has to ask if it was sent: no app can see that. */
+    var reportOut: Boolean
+        get() = prefs.getBoolean("reportOut", false)
+        set(value) = prefs.edit { putBoolean("reportOut", value) }
+    /** When the last one was sent, as far as you said so. */
+    var reportSent: Long
+        get() = prefs.getLong("reportSent", 0)
+        set(value) = prefs.edit { putLong("reportSent", value) }
+    /** What was typed in [ReportPage], for when it can't be sent right away. */
+    var trouble: String
+        get() = prefs.getString("trouble", null).orEmpty()
+        set(value) = prefs.edit { putString("trouble", value) }
+
     /** Whether the warning about a stopped blocker has been shown since it last ran. */
     var warned: Boolean
         get() = prefs.getBoolean("warned", false)
@@ -261,7 +322,7 @@ object Repo {
     fun chooseUnlock(minutes: Int?) = update { it.chooseUnlock(minutes) }
 
     @Synchronized
-    fun lockNow(mode: String? = null): Tap = apply { it.tryLock(blockerOn(), SteadyClock.now(), zone(), mode) }
+    fun lockNow(mode: String? = null, minutes: Int? = null): Tap = SteadyClock.now().let { now -> apply { it.tryLock(blockerOn(), now, zone(), mode, minutes?.let { m -> now + m * 60_000L }) } }
 
     private fun apply(step: (State) -> Pair<State, Tap>): Tap {
         lateinit var result: Tap
@@ -307,7 +368,7 @@ object Repo {
         set(value) = prefs.edit { putBoolean("protectionAsked", value) }
 
     /** Nothing left to ask about uninstalling. */
-    fun protectionSettled() = adminOn() || BuildConfig.PLAY && protectionAsked
+    fun protectionSettled() = adminOn() || protectionAsked
 
     /**
      * When a tag holds content, Android offers it first to apps that ask for that kind of content.
@@ -347,13 +408,14 @@ object Repo {
 
     fun phoneApp(): String? = app.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
 
-    /** The phone's camera, if it may be opened now, whether the mode allows it or it's in Always On. */
+    /** The phone's camera. It always works, as a photo or a video can matter in an emergency. */
     fun cameraApp(): String? = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).let { photo ->
         val pm = app.packageManager
         // An app that also takes pictures, such as a chat app, isn't the camera. The one you chose for it is, or the one that came with the phone.
+        // Choosing an app to scroll in is no way around a lock.
         val cameras = pm.queryIntentActivities(photo, 0).map { it.activityInfo }
         val chosen = pm.resolveActivity(photo, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        (cameras.filter { it.packageName == chosen } + cameras.filter { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }).map { it.packageName }.find { isApp(it) && !blocks(it) }
+        (cameras.filter { it.packageName == chosen && !AppKinds.absorbing(it.applicationInfo) } + cameras.filter { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }).map { it.packageName }.find(::isApp)
     }
 
     /**
@@ -364,18 +426,21 @@ object Repo {
     fun opening(pkg: String): Intent? = app.packageManager.getLaunchIntentForPackage(pkg)
         ?.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (pkg == cameraApp()) Intent.FLAG_ACTIVITY_CLEAR_TASK else 0)
 
-    /** What the island home screen offers: the apps you ticked, and the phone and camera so that a call or a photo is one tap away. */
+    /** On top of the island in every mode. */
+    fun firstApps() = listOfNotNull(phoneApp(), cameraApp())
+
+    /** What the island home screen offers, the same in every mode: the phone, the camera, and the apps you ticked for it. */
     fun openApps(): List<String> {
-        return (flow.value.open + listOfNotNull(phoneApp(), cameraApp())).distinct().filter { isApp(it) && !blocks(it) }
+        return (firstApps() + flow.value.open).distinct().filter { isApp(it) && !blocks(it) }
     }
 
-    /** What else can be opened: your Always On apps, the clock and this app. The island keeps them behind one line, so they don't crowd the ones you ticked. */
+    /** What else can be opened: your Always On apps, the clock and this app. The island keeps them under "Always On", so they don't crowd the ones you ticked. */
     fun alwaysOnApps() = (flow.value.alwaysOn + handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)) + app.packageName).filter(::isApp) - openApps().toSet()
 
     fun apps() = app.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.activityInfo.packageName }.toSet()
 
-    /** Apps that must always work: home screen, phone calls, alarms, keyboards and this app itself. Settings has its own rule in [Cover]. */
+    /** Apps that must always work: home screen, phone calls, the camera, alarms, keyboards and this app itself. Settings has its own rule in [Cover]. */
     fun neverBlock(): Set<String> {
         return buildSet {
             add(app.packageName)
@@ -385,6 +450,7 @@ object Repo {
             app.getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let(::add)
             app.getSystemService(TelecomManager::class.java)?.systemDialerPackage?.let(::add)
             app.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { add(it.packageName) }
+            cameraApp()?.let(::add)
             addAll(handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)))
             addAll(homeScreens())
         }

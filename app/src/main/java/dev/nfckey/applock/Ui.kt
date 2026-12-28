@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -95,19 +96,18 @@ fun LockUi(a: MainActivity) {
         a.message = null
         a.screen = when (a.screen) {
             Screen.PAIR -> if (Repo.guide) Screen.HOME else Screen.KEYS
-            Screen.FIND_TAG -> a.tagFrom
             // Before anything was chosen, going back is enough to call it off.
-            Screen.EDIT_SCHEDULE -> return@BackHandler if (a.settingUp) { val own = state.mode(a.editingMode).own; a.dropMode(); a.screen = if (own) Screen.NAME else Screen.SUGGEST } else a.leaveTimes()
+            Screen.EDIT_SCHEDULE -> return@BackHandler if (a.settingUp) { val own = state.mode(a.editingMode).own; a.dropMode(); a.screen = if (own) Screen.NAME else Screen.MODES } else a.leaveTimes()
             Screen.APPS -> if (setup) return@BackHandler Unit.also { a.askSave = true } else Screen.MODES
             Screen.DRIVING_CARS -> if (Repo.carAsked) Screen.DRIVING else Screen.HOME.also { Repo.carAsked = true }
-            Screen.NAME -> Screen.SUGGEST
-            Screen.SUGGEST -> if (!state.noMode) Screen.MODES else Screen.HOME
+            Screen.NAME -> Screen.MODES
+            Screen.REPORT -> Screen.HELP
             Screen.GUIDE, Screen.QUESTIONS, Screen.PERMISSIONS, Screen.CONTACT, Screen.ABOUT, Screen.LICENSES, Screen.PRIVACY, Screen.EMERGENCY -> Screen.HELP
-            Screen.MOVE -> Screen.MORE
-            Screen.KEYS -> if (!state.noMode) Screen.MORE else Screen.HOME // During setup the next step is on the Lock tab.
-            Screen.LABS -> Screen.MORE
+            Screen.MOVE -> Screen.SETTINGS
+            Screen.KEYS -> if (Repo.guide) Screen.HOME else Screen.SETTINGS
+            Screen.LABS -> Screen.SETTINGS
             // Both are also offered at the end of the setup.
-            Screen.BACKUP -> if (Repo.guide) Screen.HOME else Screen.MORE
+            Screen.BACKUP -> if (Repo.guide) Screen.HOME else Screen.SETTINGS
             Screen.DRIVING, Screen.LISTENING -> if (Repo.guide) Screen.HOME else Screen.MODES
             Screen.PAUSE_APPS, Screen.LIMITS -> Screen.LABS
             Screen.QR -> a.codeFrom
@@ -130,7 +130,7 @@ fun LockUi(a: MainActivity) {
     if (choosing) return Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center) {
         RelockChoice(state) { a.justUnlocked = false }
     }
-    if (a.pickMode) PickMode(a, state)
+    if (a.pickMode) LockSheet(a, state)
     else if (a.askSave && a.screen == Screen.APPS && !state.locked) FinishMode(a, state.mode(a.editingMode))
     else if (a.askTimes && a.screen == Screen.EDIT_SCHEDULE && !state.locked) a.editing?.let { AskTimes(a, it, state) }
     else if (a.askSpare && !state.locked) SpareTag(a)
@@ -138,7 +138,7 @@ fun LockUi(a: MainActivity) {
         if (Repo.newsRead || state.locked) StartNow(a, state) else WhatsChanged()
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (a.screen !in setOf(Screen.HOME, Screen.ACTIVITY, Screen.HELP)) BackArrow(a.onBackPressedDispatcher::onBackPressed)
+        if (a.screen !in setOf(Screen.HOME, Screen.ACTIVITY, Screen.SETTINGS, Screen.HELP)) BackArrow(a.onBackPressedDispatcher::onBackPressed)
         Box(Modifier.weight(1f)) {
             if (guide && a.screen == Screen.HOME) Guide(a, state)
             else when (a.screen) {
@@ -149,7 +149,6 @@ fun LockUi(a: MainActivity) {
                 Screen.APPS -> Apps(a, state.mode(a.editingMode), state)
                 Screen.KEYS -> Keys(a, state)
                 Screen.PAIR -> Pair(a, state)
-                Screen.FIND_TAG -> FindTag(a)
                 Screen.EDIT_SCHEDULE -> a.editing?.let { EditSchedule(a, it, state) }
                 Screen.LISTENING -> Apps(a, state.listening, state)
                 Screen.BACKUP -> BackupScreen(a)
@@ -162,9 +161,9 @@ fun LockUi(a: MainActivity) {
                 Screen.GUIDE -> GuidePage()
                 Screen.QUESTIONS -> QuestionsPage()
                 Screen.ALWAYS_ON -> AlwaysOn(state)
-                Screen.SUGGEST -> Suggestions(a, state)
+                Screen.REPORT -> ReportPage(a, state)
                 Screen.NAME -> NameMode(a, state)
-                Screen.MORE -> MoreSettings(a, state)
+                Screen.SETTINGS -> SettingsTab(a, state)
                 Screen.MOVE -> MoveScreen(a)
                 Screen.SWITCH_ON -> SwitchOn(a)
                 Screen.LABS -> LabsScreen(a, state)
@@ -176,10 +175,10 @@ fun LockUi(a: MainActivity) {
                 Screen.DRIVING_CARS -> DrivingCars(a, state)
             }
         }
-        val tabs = listOf(Screen.HOME to "Lock", Screen.ACTIVITY to "Activity", Screen.HELP to "Help")
+        val tabs = listOf(Screen.HOME to "Lock", Screen.ACTIVITY to "Activity", Screen.SETTINGS to "Settings", Screen.HELP to "Help")
         val tab = tabs.indexOfFirst { it.first == a.screen }
         if (setup && a.screen == Screen.APPS) DoneBar(a, state.mode(a.editingMode))
-        else if (guide) { if (a.screen !in setOf(Screen.HOME, Screen.PAIR, Screen.NAME, Screen.EDIT_SCHEDULE, Screen.SWITCH_ON)) BackToGuide(a) }
+        else if (guide) { if (a.screen !in setOf(Screen.HOME, Screen.PAIR, Screen.NAME, Screen.EDIT_SCHEDULE, Screen.SWITCH_ON, Screen.SCAN)) BackToGuide(a) }
         else if (tab >= 0) {
             PrimaryTabRow(tab, containerColor = Ink, contentColor = Accent) {
                 tabs.forEach { (screen, name) -> Tab(a.screen == screen, { a.screen = screen }, text = { Text(name) }, unselectedContentColor = Muted) }
@@ -197,57 +196,36 @@ private fun Home(a: MainActivity, state: State) {
     val blockerOn = remember(a.refresh) { Repo.blockerOn() }
     var settled by remember(a.refresh) { mutableStateOf(Repo.protectionSettled()) }
     val advanced = remember(a.refresh) { advancedProtection(a) }
-    val (byHand, handUntil) = state.byHand(SteadyClock.now(), Repo.zone())
     val setUp = blockerOn && state.keys.isNotEmpty()
-    val ready = setUp && byHand.any { it.filled }
+    val ready = setUp && state.usable.isNotEmpty()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val off = if (ready) state.offLabel(SteadyClock.now(), Repo.zone()) else null
-        val pauses = state.pausesLabel(SteadyClock.now(), Repo.zone())
-        // A little smaller when there is more to say, so that everything still fits without scrolling.
-        Dial(state.locked, if (state.locked || !ready) Modifier else Modifier.combinedClickable(
-            onLongClickLabel = "Lock", onLongClick = { a.report(Repo.lockNow()) }, onClick = { a.message = "Keep holding to lock your phone." },
-        ), if (off == null && pauses == null) 126.dp else 96.dp)
+        val now by produceState(SteadyClock.now(), a.refresh) { while (true) { value = SteadyClock.now(); delay(10_000) } }
+        // Only a picture: the button below it locks.
+        Dial(state.locked)
         Text(if (state.locked) "Locked" else "Unlocked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        // Before the ways to lock, as it says what they start.
-        off?.let { Text(it.wholeTimes(), color = Accent, textAlign = TextAlign.Center) }
         val about = when {
-            state.locked -> "Your phone has been locked for ${elapsed(state.lockedAt)}."
-            state.pause != null -> relockLabel(state.through(state.paused(SteadyClock.now(), Repo.zone())), state.pause.until) + " " + state.waysTo("lock now")
-            off != null -> state.waysTo("start it now")
-            ready -> state.waysTo("lock${if (handUntil != null || byHand.size == 1) " in\n${byHand.joinToString(" and ") { it.spoken }}" else ""}${handUntil?.let { " until ${clock(it)}" }.orEmpty()}")
+            state.locked -> state.lockLines
+            state.pause != null -> state.relockLines(now, Repo.zone())
             state.keys.isEmpty() -> "Nothing locks until you add a tag or a printed code."
-            state.noMode -> "Almost ready."
-            blockerOn && state.onlyDevices -> "Locks by itself while your device is connected."
-            blockerOn -> "${state.current.spoken} has no apps chosen yet."
-            else -> "One more step before it can lock."
+            !setUp -> "One more step before it can lock."
+            else -> state.offLabel(now, Repo.zone()) ?: state.pausesLabel(now, Repo.zone()) ?: nextLabel(state, now, Repo.zone()) ?: "Lock whenever you like."
         }
-        // Tapping the sentence scans, as the QR code is one of the ways in it.
-        val scans = SCAN_WAY.takeIf { ready && !state.locked && it in about }
-        Text(
-            buildAnnotatedString {
-                append(about)
-                scans?.let { about.indexOf(it).let { at -> addStyle(SpanStyle(Accent, textDecoration = TextDecoration.Underline), at, at + SCAN_WAY.length) } }
-            }, if (scans == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = SCAN, onClick = a::scan).heightIn(min = 48.dp), color = Muted, textAlign = TextAlign.Center,
-        )
-        if (state.locked) {
-            Text(state.lockLine.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
-            Text(state.stillWorks, color = Muted, textAlign = TextAlign.Center)
-        } else if (blockerOn) {
-            val now by produceState(SteadyClock.now(), a.refresh) { while (true) { value = SteadyClock.now(); delay(10_000) } }
-            pauses?.let { Text(it.wholeTimes(), color = Muted, textAlign = TextAlign.Center) }
-            nextLabel(state, now, Repo.zone())?.let { Text(it.wholeTimes(), color = Accent, textAlign = TextAlign.Center) }
+        Text(about.wholeTimes(), color = Accent, textAlign = TextAlign.Center)
+        if (!state.locked) {
+            // Quieter once the phone locks by itself.
+            val lock = { a.report(Repo.lockNow()) }
+            val wide = Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 52.dp)
+            if (state.schedules.isEmpty()) Button(lock, wide) { Text(LOCK_NOW) } else OutlinedButton(lock, wide) { Text(lockWord(state, now, Repo.zone()).wholeTimes()) }
         }
         val clock by produceState(SteadyClock.note(), a.refresh) { while (true) { value = SteadyClock.note(); delay(10_000) } }
         clock?.let { Text(it, color = Accent, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
-        state.lockCauses.forEach { Text(it, color = Muted) }
         if (state.waitUntil != 0L) Text("Lost tag: ${waitLabel(state.waitUntil)}", color = Accent, textAlign = TextAlign.Center)
         a.message?.let { Text(it, color = Accent, textAlign = TextAlign.Center) }
-        if (state.locked && state.keys.any { it.printed }) TextButton(onClick = a::scan) { Text(SCAN) }
 
         if (!state.locked) MissedCard()
         InviteCard(a, state)
@@ -260,8 +238,9 @@ private fun Home(a: MainActivity, state: State) {
             "Add a tag", { a.message = null; a.screen = Screen.KEYS }, "Turn automatic locks back on", { Repo.setUp { s, now, zone -> s.automaticOn(now, zone) } },
         )
         if (!a.nfcOn && state.keys.any { !it.printed }) Card("NFC is off", "Your phone can't sense your tag until it's on.", "Turn on NFC", a::openNfc)
-        val backupOn = remember(a.refresh) { Backup.ready(a) }
-        if (!blockerOn && state.locked && backupOn) {
+        // Asked again every few seconds, as it takes over a moment later.
+        val backupRuns by produceState(BackupService.running, a.refresh) { while (true) { value = BackupService.running; delay(2_000) } }
+        if (!blockerOn && state.locked && backupRuns) {
             Card("App blocking has stopped", "The backup is blocking your apps for now. Unlock with your tag, then come back here to switch the main one on again.")
         } else if (!blockerOn) {
             Card(
@@ -277,22 +256,16 @@ private fun Home(a: MainActivity, state: State) {
         }
         if (stalled) {
             val fix = "Android has app blocking switched on, but it isn't running."
-            if (state.locked) Card("App blocking has stopped", fix + (if (backupOn) " The backup is blocking your apps for now." else "") + " Restarting your phone usually fixes it.")
+            if (state.locked) Card("App blocking has stopped", fix + (if (backupRuns) " The backup is blocking your apps for now." else "") + " Restarting your phone usually fixes it.")
             else Card("App blocking has stopped", "$fix Switch ${BuildConfig.APP_NAME} off and on again, or restart your phone.", "Open accessibility settings", a::showAccessibility)
         }
 
         if (blockerOn && state.keys.isEmpty()) Card(
-            OFF_SWITCH, if (a.hasNfc) "It locks your phone, and it's the way to unlock it again: a code you print for free, or a small tag that costs very little." else NO_NFC,
-            "Print a QR code", a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing,
+            OFF_SWITCH, if (a.hasNfc) OFF_WHY else NO_NFC,
+            PRINT, a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing,
         )
-        if (blockerOn && state.keys.isNotEmpty() && state.noMode) Card(
-            WHEN, "At night, during work, or at any other time. You also choose which apps still open then.", "Choose", { a.screen = Screen.SUGGEST },
-        ) else if (blockerOn && state.keys.isNotEmpty() && !state.locked && state.modes.none { it.filled }) Card(
-            "Choose which apps to allow", "Tick the apps for ${state.current.spoken}. Every other app is blocked during a lock.", "Pick apps", { a.editMode(state.current.id) },
-        )
-
         if (setUp && !ready && !state.locked && state.onlyDevices) Card(
-            "Want to lock by hand too?", "${listed(state.modes.filter { it.filled }.map { it.spoken })} only ${if (state.modes.count { it.filled } == 1) "locks" else "lock"} with a device. Add another mode to lock with your tag at any time.", "Add a mode", { a.screen = Screen.SUGGEST },
+            "Want to lock by hand too?", "${listed(state.modes.filter { it.filled }.map { it.spoken })} only ${if (state.modes.count { it.filled } == 1) "locks" else "lock"} with a device. Add another mode to lock at any time.", "Add a mode", { a.screen = Screen.MODES },
         )
 
         if ((ready || state.onlyDevices && setUp) && !state.locked && settled && !Repo.carAsked && state.drivingOn(SteadyClock.now()) && state.drivingCars.isEmpty()) Card(
@@ -302,18 +275,17 @@ private fun Home(a: MainActivity, state: State) {
 
         if ((ready || state.onlyDevices && setUp) && !settled && !state.locked) {
             if (BuildConfig.PLAY) Card(PROTECTION, PROTECT, "Turn on", a::openAdmin, "No thanks", { Repo.protectionAsked = true; settled = true })
-            else Card("Keep ${BuildConfig.APP_NAME} from being uninstalled", UNINSTALL, "Turn on", a::openAdmin)
+            else Card(STOP_ME, UNINSTALL, "Turn on", a::openAdmin, "No thanks", { Repo.protectionAsked = true; settled = true })
         }
 
         // No way around the lock, so it can be changed at any time.
         if (state.locked) {
             Row2(JOIN_WIFI, "", "Opens your phone's Wi-Fi page", onClick = a::openWifi)
-            AppearanceRow()
+            if (state.keys.any { it.printed }) Row2(SCAN, "", "Opens the camera to unlock", onClick = a::scan)
         }
         if (!state.locked) {
-            Row2("Modes", if (state.noMode) "Add" else "${state.modes.size}", "Which apps, and when it locks") { a.message = null; a.screen = Screen.MODES }
-            Row2("Always On", countLabel(state.alwaysOn.size), "These apps are never blocked") { a.message = null; a.screen = Screen.ALWAYS_ON }
-            Row2("More Settings", "", "Tags, island home screen and more") { a.message = null; a.screen = Screen.MORE }
+            Row2("Modes", "${state.modes.size}", "Which apps, and when it locks") { a.message = null; a.screen = Screen.MODES }
+            Row2("Always On", countLabel(state.alwaysOn.size), "What must work day and night") { a.message = null; a.screen = Screen.ALWAYS_ON }
         }
     }
 }
@@ -325,14 +297,6 @@ const val JOIN_WIFI = "Join a Wi-Fi network"
 fun waitLabel(until: Long): String {
     val now by produceState(SteadyClock.now(), until) { while (true) { value = SteadyClock.now(); delay(10_000) } }
     return "unlocks in ${minutesLabel(((until - now + 59_999) / 60_000).toInt().coerceAtLeast(1))}, at ${clock(until)}"
-}
-
-@Composable
-private fun elapsed(since: Long): String {
-    val now by produceState(SteadyClock.now(), since) {
-        while (true) { value = SteadyClock.now(); delay(10_000) }
-    }
-    return longLabel(((now - since) / 60_000).coerceAtLeast(0))
 }
 
 /** "1 hour 20 minutes", in words because it is part of a sentence. */
@@ -352,8 +316,12 @@ fun Card(title: String, body: String, action: String? = null, onAction: () -> Un
         }
     }
 
+/** For what a lock needs to hold, and for what is only a good idea. */
+val MUST = Color(0xFFC62828)
+val WORTH = Color(0xFFD96C00)
+
 @Composable
-fun Row2(label: String, value: String, hint: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+fun Row2(label: String, value: String, hint: String? = null, modifier: Modifier = Modifier, /** Shows that it still needs you, in place of [value]: [MUST] or [WORTH]. */ mark: Color? = null, onClick: () -> Unit) = Row(
     modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = if (hint == null) 18.dp else 11.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -362,7 +330,8 @@ fun Row2(label: String, value: String, hint: String? = null, modifier: Modifier 
         if (hint != null) Text(hint, color = Muted, style = MaterialTheme.typography.bodyMedium)
     }
     Spacer(Modifier.width(12.dp))
-    Text(value, Modifier.widthIn(max = if (hint == null) 160.dp else 110.dp), color = Accent, textAlign = TextAlign.End, maxLines = if (hint == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+    if (mark != null) Box(Modifier.size(26.dp).clip(CircleShape).background(mark).clearAndSetSemantics { contentDescription = value }, Alignment.Center) { Text("!", color = Color.White, fontWeight = FontWeight.Bold) }
+    else Text(value, Modifier.widthIn(max = if (hint == null) 160.dp else 110.dp), color = Accent, textAlign = TextAlign.End, maxLines = if (hint == null) 1 else 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -379,26 +348,28 @@ fun SwitchRow(title: String, body: String, on: Boolean, onChange: (Boolean) -> U
 
 /** What most people set once. */
 @Composable
-private fun MoreSettings(a: MainActivity, state: State) = Column(
+private fun SettingsTab(a: MainActivity, state: State) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp),
 ) {
-    Text("More Settings", style = MaterialTheme.typography.headlineSmall)
+    Text("Settings", style = MaterialTheme.typography.headlineSmall)
+    // Nothing else can be changed during a lock.
+    if (state.locked) return@Column AppearanceRow()
     a.message?.let { Text(it, color = Accent) }
     Heading("Tags and look")
-    Row2("Tags", if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "And QR codes, to lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
+    Row2(TAGS, if (state.keys.isEmpty()) "Add" else "${state.keys.size}", "To lock and unlock this phone.") { a.message = null; a.screen = Screen.KEYS }
     LockButtonRow(a)
     AppearanceRow()
     Heading("While you're locked")
     IslandRow(state)
-    if (BuildConfig.PLAY) {
+    run {
         var on by remember(a.refresh) { mutableStateOf(Repo.adminOn()) }
         // Turning it on is up to Android, which asks first.
-        SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
+        SwitchRow(PROTECTION, if (BuildConfig.PLAY) "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi." else "No uninstalling during a lock.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
     }
     NotificationsRow(a)
     StayOnRow(a)
     Heading("Setup and files")
-    Row2("Setup, step by step", "", "Goes through whatever isn't switched on yet.") { a.message = null; Repo.guide(true); a.screen = Screen.HOME }
+    if (!remember(a.refresh, state) { Repo.complete() }) Row2("Setup, step by step", "", "Goes through what is still missing.") { a.message = null; Repo.guide(true, again = true); a.screen = Screen.HOME }
     Row2(FILES, "", "Move to a new phone, or save your app list.") { a.message = null; a.screen = Screen.MOVE }
     Heading("New things to try")
     Row2(EXTRAS, "", "Optional, and all off at first.") { a.message = null; a.screen = Screen.LABS }
@@ -414,15 +385,18 @@ fun RelockChoice(state: State, onDone: () -> Unit) {
     val now = pause.until - DEFAULT_UNLOCK * 60_000L
     val zone = Repo.zone()
     val held = remember(pause) { state.paused(now, zone) }
-    // A time by which the lock is over anyway is the same as ending it.
-    val times = listOf(DEFAULT_UNLOCK, 30).map { it to now + it * 60_000L }.filter { (_, at) -> state.through(held).any { it.until == null || it.until > at } }
+    val lasts = state.through(held)
+    val end = if (lasts.any { it.until == null }) null else lasts.maxOfOrNull { it.until!! }
     fun choose(minutes: Int?) { Repo.chooseUnlock(minutes); onDone() }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
         Dial(locked = false)
-        Text(if (times.isEmpty()) "Unlocked" else "Choose how long to unlock", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        if (times.isNotEmpty()) Text("If you don't choose, it's ${minutesLabel(DEFAULT_UNLOCK)}.", color = Muted, textAlign = TextAlign.Center)
+        Text("Choose how long to unlock", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text("If you don't choose, it's ${minutesLabel(DEFAULT_UNLOCK)}.", color = Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        times.forEach { (m, at) -> Choice(minutesLabel(m), "Locks again at ${clock(at)}.") { choose(m) } }
+        for (m in listOf(DEFAULT_UNLOCK, 30)) (now + m * 60_000L).let { at ->
+            // Both are always there, or it would look as if they were gone.
+            Choice(minutesLabel(m), if (end != null && end <= at) "This lock ends at ${clock(end)} anyway." else "Locks again at ${clock(at)}.") { choose(m) }
+        }
         Choice(endLabel(state, held), laterLabel(state, now, zone, held.any { it.mode == DRIVING && it.id != "manual" })) { choose(null) }
     }
 }
@@ -442,7 +416,14 @@ private fun Choice(title: String, effect: String, onClick: () -> Unit) = Column(
 }
 
 /** The next lock at a set time. Surprise ones are never hinted at. During a timed unlock, the line above says when it locks again. */
-fun nextLabel(state: State, now: Long, zone: ZoneId) = if (state.active) null else state.nextFixed(now, zone)?.let { (mode, start) -> "Next scheduled lock:\n${modeName(mode.name)} ${startsAt(now, start)}" }
+fun nextLabel(state: State, now: Long, zone: ZoneId) = if (state.active) null else state.nextFixed(now, zone)?.let { (mode, start) -> "${mode.spoken} starts ${startsAt(now, start)}." }
+
+/** On the button that locks. In a mode's own hours there is nothing to choose. */
+fun lockWord(state: State, now: Long, zone: ZoneId) = when {
+    state.pause != null -> if (state.asksAgain(now, zone)) LOCK_NOW else "Lock again now"
+    state.ready(now, zone).isEmpty() -> LOCK_NOW
+    else -> "Back to my schedule" + state.readyUntil(now, zone)?.let { ", until ${clock(it, zone)}" }.orEmpty()
+}
 
 /** What a timed unlock ending at [at] leads to. */
 fun relockLabel(held: List<Reason>, at: Long): String {
@@ -450,9 +431,18 @@ fun relockLabel(held: List<Reason>, at: Long): String {
     val end = if (left.any { it.until == null }) null else left.mapNotNull { it.until }.maxOrNull()
     return when {
         left.isEmpty() -> "This lock will be over by then."
-        end == null -> "Locks at ${clock(at)}."
-        else -> "Locks at ${clock(at)}, until ${clock(end)}."
+        end == null -> "Locks again at ${clock(at)}."
+        else -> "Locks again at ${clock(at)}, until ${clock(end)}."
     }
+}
+
+/** The same for the Lock tab, with the modes that lock it then, each on a line of its own. A surprise that begins by then, or that hides in the same mode, isn't given away. */
+fun State.relockLines(now: Long, zone: ZoneId): String {
+    val at = pause!!.until
+    val held = through(paused(now, zone))
+    val then = copy(schedules = schedules.filter { !it.random }).resume(at).reconcile(at, zone)
+    if (!then.locked || held.any { s -> s.label == SURPRISE && s.until!! > at && then.reasons.none { it.mode == s.mode && (it.until == null || it.until >= s.until) } }) return relockLabel(held, at)
+    return "Locks again at ${clock(at)}.\n" + then.lockLines.replace(" mode until ", " until ")
 }
 
 /** What can still lock the phone once this lock is ended, or null if nothing will. */
@@ -486,14 +476,13 @@ private fun Apps(a: MainActivity, mode: Mode, state: State) {
     key(mode.id) { AppList(a, mode, state) }
 }
 
-/** Above a mode's list of apps. They come on top of the Always On apps, if there are any. */
-fun allowedLine(mode: Mode, state: State): String {
-    val extra = if (state.alwaysOn.isEmpty()) "" else "extra "
+/** Above a mode's list of apps. The Always On apps come on top of them. */
+fun allowedLine(mode: Mode): String {
     val where = if (mode.id == LISTENING) "with headphones and speakers" else "in ${mode.spoken}"
     return when (val n = mode.allowed.size) {
-        0 -> if (mode.draft) "Nothing is ticked yet." else "No ${extra}apps are allowed $where."
-        1 -> "1 ${extra}app is allowed $where."
-        else -> "$n ${extra}apps are allowed $where."
+        0 -> if (mode.draft) "Nothing is ticked yet." else "No apps are allowed $where."
+        1 -> "1 app is allowed $where."
+        else -> "$n apps are allowed $where."
     }
 }
 
@@ -508,7 +497,7 @@ private fun AppList(a: MainActivity, mode: Mode, state: State) {
     var list by remember { mutableStateOf(!mode.everything) }
     if (deleting) DeleteMode(mode, state, { deleting = false }) { deleting = false; a.screen = Screen.MODES; Repo.edit { it.deleteMode(mode.id) } }
     // The allowed apps come first, in the order they had when this screen opened.
-    val apps = rememberApps(state.alwaysOn, if (mode.isOutside) a.refresh else 0) { it.pkg !in mode.allowed }
+    val apps = rememberApps(refresh = if (mode.isOutside) a.refresh else 0) { it.pkg !in mode.allowed }
     fun edit(change: (Mode) -> Mode) = Repo.edit { it.editMode(mode.id, change) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         item {
@@ -521,30 +510,41 @@ private fun AppList(a: MainActivity, mode: Mode, state: State) {
                         name, { name = capital(it.take(24)); if (name.isNotBlank()) edit { m -> m.copy(name = name.trim()) } },
                         Modifier.weight(1f), label = { Text("Mode name") }, singleLine = true,
                     ) else NameField("Mode name", mode.name, Modifier.weight(1f), ::capital) { edit { m -> m.copy(name = it) } }
-                    if (!mode.draft) IconButton(onClick = { deleting = true }, Modifier.padding(top = 8.dp)) { Icon(painterResource(R.drawable.ic_trash), "Delete this mode", tint = Accent) }
+                    if (!mode.draft && !state.onlySimple(mode)) IconButton(onClick = { deleting = true }, Modifier.padding(top = 8.dp)) { Icon(painterResource(R.drawable.ic_trash), "Delete this mode", tint = Accent) }
                 }
                 ModeTimes(a, mode, state, swiped)
-                if (!mode.draft && (mode.isOutside || state.outings(mode).isNotEmpty())) Outings(a, mode, state, swiped)
                 UndoTime(state, swiped)
+                if (mode.isSleep) Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) { NightRows(a, state) }
             }
             if (!list) return@item Everything(a, state)
             if (mode.suggestion == Suggestion.HIDEAWAY.name && !mode.everything) Column(Modifier.padding(top = 12.dp)) {
                 Card("Some apps are allowed", "${mode.summary()}, because they were ticked here before.", "Allow no apps", { edit { it.pick(emptySet()) }; list = false })
             }
-            Text("Tick the apps to allow", Modifier.padding(top = 20.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold)
-            Text((if (state.alwaysOn.isEmpty()) "While locked, every other app is blocked, and so is any app you install later." else "Your Always On apps open too. Every other app is blocked, and so is any you install later.") + " $CALLS", color = Muted)
+            Text(if (mode.isSimple) "Your apps for the day" else if (mode.isSleep) "Your apps for the night" else "Tick the apps to allow", Modifier.padding(top = 20.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold)
+            val home = if (mode.isSimple) ON_DAY else if (mode.isSleep) ON_NIGHT else "Tick what you want on your home screen during ${mode.spoken}."
+            Text(if (mode.id == DRIVING || mode.id == LISTENING) THE_REST else "$home $THE_REST", color = Muted)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)
             Text(
-                allowedLine(mode, state), color = if (mode.allowed.isEmpty()) Accent else Muted,
+                allowedLine(mode), color = if (mode.allowed.isEmpty()) Accent else Muted,
             )
         }
         if (mode.isOutside && query.isBlank() && apps.isNotEmpty() && apps.none { it.trail } && !state.locked) item { GetOutside() }
         if (list) appRows(
-            apps, query, ticked = { it.pkg in mode.allowed }, first = { mode.suggests(it) },
+            apps, query, ticked = { it.pkg in mode.allowed }, first = { mode.suggests(it) }, note = { state.alwaysNote(it, it.pkg in mode.allowed) },
             onUntickAll = { group -> edit { it.pick(it.allowed - group.map { e -> e.pkg }.toSet()) } },
         ) { e -> edit { it.pick(if (e.pkg in it.allowed) it.allowed - e.pkg else it.allowed + e.pkg) } }
+        // Rarely needed, so it's out of the way.
+        if (mode.id != DRIVING && mode.id != LISTENING && !mode.draft) item { PauseLink(mode, state) }
         item { Spacer(Modifier.height(20.dp)) }
     }
+}
+
+@Composable
+private fun PauseLink(mode: Mode, state: State) {
+    var pausing by remember { mutableStateOf(false) }
+    if (state.times(mode).isEmpty() && state.devices(mode).isEmpty() || state.pausedUntil(mode, SteadyClock.now()) != null) return
+    TextButton({ pausing = true }) { Text("Pause ${mode.spoken} for a few days") }
+    if (pausing) PauseDialog(mode.spoken, { until -> Repo.setUp { it, time, zone -> it.pauseMode(mode, until, time, zone) } }) { pausing = false }
 }
 
 fun either(names: List<String>) = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " or " + names.last()
@@ -558,16 +558,13 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
     val offs = times.map { it.offUntil } + devices.map { it.offUntil }
     // Paused as a whole, or else only a part of it, which then says so itself.
     val paused = state.pausedUntil(mode, now)
-    var pausing by remember { mutableStateOf(false) }
     fun pause(until: Long) = Repo.setUp { it, time, zone -> it.pauseMode(mode, until, time, zone) }
-    if (pausing) PauseDialog(mode.spoken, ::pause) { pausing = false }
-    Text("When it locks", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+    Text(if (mode.isSimple || mode.isSleep) "Your hours" else "When it locks", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
     if (paused != null) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${pausedLabel(paused, Repo.zone())}.${if (state.deviceOnly(mode)) "" else " You can still lock by hand."}".wholeTimes(), Modifier.weight(1f).padding(end = 12.dp), color = Accent)
         Button(onClick = { pause(0) }) { Text("Resume") }
     }
-    WaitingRow(a, mode, state)
-    times.forEach { s -> SwipeTime(a, state, swiped, s, if (s.on(now) || paused != null) s.subtitle() else pausedLabel(s.offUntil, Repo.zone())) }
+    times.forEach { s -> SwipeTime(a, state, swiped, s, if (s.on(now) || paused != null) s.subtitle().takeIf { s.random } else pausedLabel(s.offUntil, Repo.zone())) }
     // From up to 0.17, when any mode could have devices.
     var switchingOff by remember { mutableStateOf<Car?>(null) }
     fun change(car: Car, until: Long?) = Repo.edit { s -> s.copy(cars = s.cars.mapNotNull { if (it.address != car.address) it else until?.let { u -> it.copy(offUntil = u) } }) }
@@ -575,12 +572,11 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
     devices.forEach { car -> SwitchRow("With ${car.name}", if (car.on(now)) "Locks while it's connected." else pausedLabel(car.offUntil, Repo.zone()) + ".", car.on(now)) { if (it) change(car, 0) else switchingOff = car } }
     if (times.isNotEmpty() && devices.isNotEmpty()) Text("It locks at those times too, even when nothing is connected.", color = Muted, style = MaterialTheme.typography.bodyMedium)
     if (times.isEmpty() && devices.isNotEmpty()) Text("Only then: when you lock by hand, ${mode.spoken} isn't one of your choices.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-    if (devices.isNotEmpty() && !mode.everything) Text("When it connects during another mode, the apps you tick here open too, except in Hideaway.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-    if (offs.isNotEmpty()) return@Column Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    if (devices.isNotEmpty() && !mode.everything) Text("When it connects during another mode, the apps you tick here open too${if (state.modes.any { it.everything }) ", except in Hideaway" else ""}.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+    if (offs.isNotEmpty()) {
         TextButton(onClick = { a.editSchedule(state.anotherTime(mode.id)) }) { Text(if (times.isEmpty()) "Add a time" else "Add another time") }
-        if (paused == null && !mode.draft) TextButton(onClick = { pausing = true }) { Text("Pause ${mode.spoken}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        return@Column
     }
-    if (state.outings(mode).isNotEmpty()) return@Column Row2("Times that repeat", "Add") { a.editSchedule(state.startSchedule(mode.id)) }
     val offered = remember(mode.id) { state.startSchedule(mode.id) }
     val set = { a.suggestSchedule(offered) }
     Card("Only when you lock by hand", "It can also lock by itself, such as ${offered.title().replaceFirstChar(Char::lowercase)}${if (offered.random) ", by surprise" else ""}.".wholeTimes(), "Add a time", set)
@@ -590,7 +586,7 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
 private fun Keys(a: MainActivity, state: State) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp),
 ) {
-    Text("Tags", style = MaterialTheme.typography.headlineSmall)
+    Text(TAGS, style = MaterialTheme.typography.headlineSmall)
     Text(if (state.keys.isEmpty()) "Your off switch: a tag or a printed code locks and unlocks this phone. Nothing locks until you add one." else "Any of these locks and unlocks this phone. Tags are only read, never changed.", color = Muted)
     a.message?.let { Text(it, color = Accent) }
     state.keys.forEach { key ->
@@ -608,7 +604,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
     UnfinishedCode(a)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (a.hasNfc) Button(onClick = a::startPairing) { Text(if (state.keys.isEmpty()) "Add your first tag" else "Add another tag") }
-        OutlinedButton(onClick = a::makeCode) { Text("Print a QR code") }
+        OutlinedButton(onClick = a::makeCode) { Text(PRINT) }
     }
 }
 
@@ -621,8 +617,8 @@ private fun Pair(a: MainActivity, state: State) {
         Text(if (a.firstScan == null) "Hold your phone against the tag" else "Got it. Lift off, then tap once more", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         if (a.hasNfc) Text(a.message ?: "The sensor is on the back of the phone, usually in the upper half.", color = Muted, textAlign = TextAlign.Center)
-        else Card("Print a QR code instead", NO_NFC, "Print a QR code", a::makeCode)
-        if (a.hasNfc && a.firstScan == null) TextButton(a::findTag, Modifier.padding(top = 16.dp)) { Text(NO_TAG) }
+        else Card("Print a code instead", NO_NFC, PRINT, a::makeCode)
+        if (a.hasNfc && a.firstScan == null) WhatIsATag(Modifier.padding(top = 16.dp))
         if (!a.nfcOn) {
             Spacer(Modifier.height(24.dp))
             Card("NFC is off", "Your phone can't sense your tag until it's on.", "Turn on NFC", a::openNfc)
@@ -631,7 +627,7 @@ private fun Pair(a: MainActivity, state: State) {
 }
 
 /** Where people keep a tag or a printed code. */
-val KEPT = listOf("Fridge", "Closet", "Front door", "Desk", "Keychain")
+val KEPT = listOf("Fridge", "Closet", "Desk", "Sock drawer", "Glove box")
 
 /** Comes before the tag is added, because something may be due that locks the phone as soon as it is. */
 @Composable
@@ -659,27 +655,12 @@ private fun StartNow(a: MainActivity, state: State) {
     if (!Repo.askStart || !remember(a.refresh) { Repo.blockerOn() }) return
     val zone = Repo.zone()
     val (modes, until) = state.byHand(SteadyClock.now(), zone)
-    if (until == null || state.active) return
+    if (state.active || state.ready(SteadyClock.now(), zone).isEmpty()) return
     fun soon() { Repo.asked(); Repo.update { it.startSoon(SteadyClock.now(), zone) } }
-    Window("Lock now?", "It's time for ${modes.joinToString(" and ") { it.spoken }}, until ${clock(until, zone)}.".wholeTimes(), ::soon) {
+    Window("Lock now?", "It's time for ${modes.joinToString(" and ") { it.spoken }}${state.ready(SteadyClock.now(), zone).all { it.always }.let { if (it || until == null) "" else ", until ${clock(until, zone)}" }}.".wholeTimes(), ::soon) {
         Button(onClick = { Repo.asked(); a.message = null; Repo.update { it.startReady(SteadyClock.now(), zone) } }, Modifier.fillMaxWidth()) { Text("Lock now") }
         TextButton(onClick = ::soon, Modifier.fillMaxWidth()) { Text("In $DEFAULT_UNLOCK minutes") }
     }
-}
-
-/** For locking by hand when no schedule says which apps to block. Closing it leaves the phone unlocked. */
-/** How long a lock by hand would last. It only borrows a mode's apps, not its times. */
-fun handLabel(state: State, now: Long, zone: ZoneId) = "Your phone will stay locked until you ${if (state.keys.none { it.printed }) "tap your tag" else if (state.keys.all { it.printed }) "scan your QR code" else "tap your tag or scan your QR code"}" +
-    state.nextFixed(now, zone)?.let { (mode, start) -> ", or until ${mode.spoken} starts ${startsAt(now, start)}" }.orEmpty() + ". Until then, which mode's apps do you want to allow?"
-
-@Composable
-private fun PickMode(a: MainActivity, state: State) = Window("You're not in a scheduled mode right now", handLabel(state, SteadyClock.now(), Repo.zone()).wholeTimes(), { a.pickMode = false }) {
-    state.usable.forEachIndexed { i, m ->
-        val lock = { a.report(Repo.lockNow(m.id)) }
-        val label = "${m.name}: ${when (m.allowed.size) { 0 -> "only Always On"; 1 -> "1 app"; else -> "${m.allowed.size} apps" }}"
-        if (i == 0) Button(lock, Modifier.fillMaxWidth()) { Text(label) } else OutlinedButton(lock, Modifier.fillMaxWidth()) { Text(label) }
-    }
-    TextButton(onClick = { a.pickMode = false }, Modifier.fillMaxWidth()) { Text("Not now") }
 }
 
 /** A new mode is finished or thrown away, never left half-made. */
@@ -687,7 +668,7 @@ private fun PickMode(a: MainActivity, state: State) = Window("You're not in a sc
 private fun FinishMode(a: MainActivity, mode: Mode) {
     val close = { a.askSave = false }
     val empty = mode.allowed.isEmpty() && !mode.everything
-    Window(if (empty) "Allow no apps?" else "Add ${mode.spoken}?", if (empty) "Nothing is ticked in ${mode.spoken}, so only phone calls, your phone's alarm clock and your Always On apps would work." else null, close) {
+    Window(if (empty) "Allow no apps?" else "Add ${mode.spoken}?", if (empty) "Nothing is ticked in ${mode.spoken}, so only phone calls, your phone's alarm clock, your camera and your Always On apps would work." else null, close) {
         if (empty) {
             Button(onClick = close, Modifier.fillMaxWidth()) { Text("Choose apps") }
             OutlinedButton(onClick = a::saveMode, Modifier.fillMaxWidth()) { Text("Allow no apps") }
@@ -738,22 +719,15 @@ private fun SpareTag(a: MainActivity) = AlertDialog(
     dismissButton = { TextButton(onClick = { a.askSpare = false }) { Text("Not now") } },
 )
 
-/** Shown once, the first time the app is opened. Starts with the worry most people have: losing the apps they need. */
+/** Shown once, the first time the app is opened. */
 @Composable
-private fun Welcome(onDone: () -> Unit) = Column(
-    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally,
-) {
-    Dial(true, size = 84.dp)
-    Spacer(Modifier.height(16.dp))
-    Text("Welcome to ${BuildConfig.APP_NAME}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(8.dp))
-    Text(NAME_IS, color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-    listOf(KEEP to KEEP_WHY, AWAY to AWAY_WHY).forEach { (title, why) ->
-        Spacer(Modifier.height(24.dp))
-        Text(title, Modifier.semantics { heading() }, color = Accent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(why, color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+private fun Welcome(onDone: () -> Unit) = Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
+        Dial(true, size = 132.dp)
+        Spacer(Modifier.height(36.dp))
+        Text(TAGLINE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(14.dp))
+        Text("Your own quiet island, with only what you need.", color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
     }
-    Spacer(Modifier.height(32.dp))
-    Button(onClick = onDone) { Text("Get started") }
+    Button(onDone, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Get started") }
 }

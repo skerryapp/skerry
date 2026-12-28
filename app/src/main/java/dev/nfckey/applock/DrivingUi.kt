@@ -26,7 +26,7 @@ fun DrivingTop(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth().p
     fun change(until: Long) = Repo.edit { it.copy(drivingOffUntil = until) }
     if (switchingOff) PauseDialog("Driving", ::change, "Keep it off", { change(FOREVER) }) { switchingOff = false }
     Text("Driving", style = MaterialTheme.typography.headlineSmall)
-    NeedsKey(a, state, mode = false)
+    NeedsKey(a, state)
     SwitchRow(
         "Lock in the car",
         when {

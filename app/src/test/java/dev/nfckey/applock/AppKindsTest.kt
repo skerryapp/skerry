@@ -152,11 +152,11 @@ class AppKindsTest {
         assertFalse("a headphone app plays nothing", kinds.forDriving(app("com.headphones", ApplicationInfo.CATEGORY_AUDIO)))
     }
 
-    @Test fun `any password manager is suggested for always on, but not the phone's own`() {
+    @Test fun `any password manager is suggested for the day, but not the phone's own`() {
         offers("com.vault", "android.service.autofill.AutofillService"); offers("com.passkeys", "android.service.credentials.CredentialProviderService")
         offers("com.google.android.gms", "android.service.autofill.AutofillService")
         val kinds = AppKinds(context)
-        assertEquals(listOf(true, true, false, false), listOf("com.vault", "com.passkeys", "com.google.android.gms", "com.notes").map { kinds.background(app(it), it) })
+        assertEquals(listOf(true, true, false, false), listOf("com.vault", "com.passkeys", "com.google.android.gms", "com.notes").map { kinds.passwords(app(it)) }); assertFalse(kinds.background(app("com.vault"), "Vault"))
     }
 
     @Test fun `the apps of headphone brands are suggested for Headphones only`() {

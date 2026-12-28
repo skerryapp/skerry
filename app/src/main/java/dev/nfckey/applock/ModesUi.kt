@@ -34,39 +34,40 @@ fun Modes(a: MainActivity, state: State) = Column(
     var held by remember { mutableStateOf<Mode?>(null) }
     held?.let { OnHold(it, state) { held = null } }
     Text("Modes", style = MaterialTheme.typography.headlineSmall)
-    Text(if (state.noMode) "A mode, such as Work or Sleep, says which apps stay open. It can also lock your phone by itself, if you set it up that way." else "Each mode has its own apps and its own times. Swipe one to delete it.", color = Muted)
-    NeedsKey(a, state, mode = false)
+    Text("Each one locks your phone at its own times." + if (state.modes.size > 1 || state.modes.any { !it.isSimple }) " Swipe one to delete it." else "", color = Muted)
+    NeedsKey(a, state)
     if (state.autoOff) Text(AUTO_OFF, color = Accent)
     if (!state.noMode) state.modes.forEach { m ->
         key(m.id) {
-            SwipeToDelete(open == m.id, { open = if (it) m.id else null }, {
+            if (state.onlySimple(m)) ModeRow(m.name, m.line, state.about(m), "") { a.editMode(m.id) }
+            else SwipeToDelete(open == m.id, { open = if (it) m.id else null }, {
                 open = null
                 if (state.onHold(m, SteadyClock.now(), Repo.zone())) { held = m; return@SwipeToDelete }
-                deleted = state to state.deleteMode(m.id)
+                deleted = state to state.deleteMode(m.id).orSimple()
                 Repo.edit { it.deleteMode(m.id) }
-            }) { modifier -> Row2(m.name, "", state.about(m), modifier) { if (open == null) a.editMode(m.id) else open = null } }
+            }) { modifier -> ModeRow(m.name, m.line, state.about(m), "", modifier) { if (open == null) a.editMode(m.id) else open = null } }
         }
     }
     deleted?.let { (before, after) ->
         if (state.modes != after.modes || state.schedules != after.schedules || state.cars != after.cars) return@let
-        val gone = (before.modes - after.modes.toSet()).single().spoken
+        val gone = before.modes.find { it !in after.modes }?.spoken ?: return@let
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$gone deleted" + if (before.schedules.size + before.cars.size > after.schedules.size + after.cars.size) ", and what locked with it" else "", Modifier.weight(1f), color = Muted)
             TextButton(onClick = { deleted = null; Repo.edit { it.copy(modes = before.modes, selected = before.selected, schedules = before.schedules, cars = before.cars) } }) { Text("Undo") }
         }
     }
-    Button(onClick = { a.screen = Screen.SUGGEST }) { Text("Add a mode") }
-    Heading("In the car, and with headphones")
+    Plans(a, state)
+    MoreModes(a, state)
     ConnectRows(a, state)
 }
 
-/** When a mode locks and what it leaves open, in a few short lines. */
+/** When a mode locks, in a few short lines. */
 private fun State.about(mode: Mode): String {
     val now = SteadyClock.now()
     val waiting = waitingLabel(mode, now, Repo.zone())
     val times = times(mode).map { s -> s.title() + if (!s.on(now)) " (paused)" else if (s.random) ", by surprise" else "" } + outings(mode).map { it.title() }
     val devices = cars.filter { mode(it.mode).id == mode.id }.map { if (it.on(now)) it.name else "${it.name} (paused)" }
-    return (listOfNotNull(waiting) + times + listOfNotNull(devices.takeIf { it.isNotEmpty() }?.let { "With ${either(it)}" }) + mode.summary()).joinToString("\n").wholeTimes()
+    return (listOfNotNull(waiting) + times + listOfNotNull(devices.takeIf { it.isNotEmpty() }?.let { "With ${either(it)}" }) ).ifEmpty { listOf("Only when you lock by hand") }.joinToString("\n")
 }
 
 /** Swiping the row either way uncovers a button at its right edge. The swipe alone deletes nothing. */
@@ -131,6 +132,6 @@ fun DeleteMode(mode: Mode, state: State, onClose: () -> Unit, onDelete: () -> Un
 @Composable
 fun Everything(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
     Text("Only your Always On apps open", style = MaterialTheme.typography.titleLarge)
-    Text("For a little while, it's just you and your island. You're never cut off: phone calls and your phone's alarm clock work too.")
+    Text("For a little while, it's just you and your island. You're never cut off: phone calls, your phone's alarm clock and your camera work too.")
     Text("All other apps are blocked, also ones you install later, so there's nothing to choose here.", color = Muted)
 }

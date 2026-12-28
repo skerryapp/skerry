@@ -1,5 +1,6 @@
 package dev.nfckey.applock
 
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
@@ -67,6 +68,12 @@ class LabsTest {
         assertNull(opens(social)); pass(4); assertNull("back soon", opens(social))
         pass(4); assertNull("counted from the last time it was open", opens(social))
         pass(6); assertEquals(pause, opens(social))
+        // Pressing Open counts as being there, also when Android doesn't say so, and a restart doesn't forget it.
+        Breather.opened(social); Breather.through = social
+        blocker.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply { packageName = app.packageName; className = pause })
+        pass(4); BlockerService::class.java.getDeclaredMethod("look").apply { isAccessible = true }.invoke(blocker); pass(4)
+        assertNull("still open 4 minutes ago", opens(social)); Breather.through = null
+        assertTrue(app.getSharedPreferences("app", 0).contains("seen:$social"))
     }
 
     @Test fun neverDuringACallALockOrADrive() {
@@ -76,7 +83,7 @@ class LabsTest {
         assertNull(opens(social)); audio.mode = AudioManager.MODE_NORMAL; pass(6)
         Repo.connect { setOf(ANDROID_AUTO) }; Repo.update { it.unlock() }
         assertFalse("a passenger", Repo.state.value.locked); assertNull(opens(social)); Repo.connect { emptySet() }; pass(6)
-        Repo.lockNow()
+        Repo.lockNow("w")
         assertEquals(BlockedActivity::class.java.name, opens(social))
         assertNull(opens("com.example.notes"))
         Repo.update { it.unlock() }
@@ -93,10 +100,10 @@ class LabsTest {
         assertTrue("never blocked, so never held up either", all.setAlwaysOn(social, true).pauseApps.isEmpty())
     }
 
-    @Test fun colorsGoOnlyDuringALock() {
-        val s = State(keys = listOf(tag), modes = listOf(Mode("w", "Work", setOf("a"))), selected = "w", driving = Mode(DRIVING, "Driving", setOf("m")), gray = true)
+    @Test fun colorsGoOnlyDuringSleep() {
+        val s = State(keys = listOf(tag), modes = listOf(Mode("w", "Sleep", setOf("a"), Suggestion.SLEEP.name), Mode("d", "Work", setOf("a"))), selected = "w", driving = Mode(DRIVING, "Driving", setOf("m")), gray = true)
         val utc = java.time.ZoneId.of("UTC")
-        assertFalse(s.grayNow); assertTrue(s.lock(1).grayNow); assertFalse(s.lock(1).copy(gray = false).grayNow)
+        assertFalse(s.grayNow); assertTrue(s.lock(1).grayNow); assertFalse(s.lock(1).copy(gray = false).grayNow); assertFalse("another mode", s.lock(1, "d").grayNow)
         assertFalse("a timed unlock", s.lock(1).unlockForNow(2).grayNow)
         assertFalse("the map", s.lock(1).connect(setOf(ANDROID_AUTO), 2, utc).reconcile(2, utc).grayNow)
     }
@@ -104,13 +111,14 @@ class LabsTest {
     @Test fun samsungPhonesStayInColor() {
         val rules = app.getSystemService(android.app.NotificationManager::class.java)
         shadowOf(rules).setNotificationPolicyAccessGranted(true)
-        Gray.forget(app); Repo.update { it.copy(gray = true).lock(1) }
-        assertEquals("on other phones it stays", 1, rules.automaticZenRules.size)
+        Gray.forget(app); Night.forget(app); Dark.forget(app); Repo.darkSleep = true; Repo.update { it.copy(gray = true, night = true, modes = listOf(Mode("w", "Sleep", suggestion = Suggestion.SLEEP.name))).lock(1) }
+        assertEquals("one for the colors, one for the quiet, one for the dark", 3, rules.automaticZenRules.size)
         Gray.tidy(app); assertTrue(Repo.state.value.gray); assertTrue(Gray.possible)
         org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
         assertFalse(Gray.possible)
         Gray.tidy(app)
-        assertFalse(Repo.state.value.gray); assertTrue(rules.automaticZenRules.isEmpty())
+        assertFalse(Repo.state.value.gray); assertEquals("the quiet one and the dark one are left", setOf("Skerry: Sleep", "Skerry: Dark"), rules.automaticZenRules.values.map { it.name }.toSet())
+        Repo.darkSleep = false; assertEquals("switched off, so it leaves the list", 1, rules.automaticZenRules.size)
         assertTrue("the lock goes on", Repo.state.value.locked)
     }
 
@@ -142,16 +150,17 @@ class LabsTest {
         }
     }
 
-    @Test fun yourOwnIdeasComeFirst() {
-        assertEquals(100, Ideas.ALL.size); assertEquals("no two alike", 100, Ideas.ALL.map { it.lowercase() }.toSet().size)
+    @Test fun yourOwnIdeasTurnUpBetweenTheOthers() {
+        assertEquals(250, Ideas.ALL.size); assertEquals("no two alike", 250, Ideas.ALL.map { it.lowercase() }.toSet().size)
         assertTrue("short enough for the quiet screen", Ideas.ALL.all { it.length <= 40 })
         val none = Ideas(kotlin.random.Random(1))
-        assertEquals("each has its turn before one comes back", Ideas.ALL.toSet(), List(100) { none.next(emptyList()) }.toSet())
+        assertEquals("each has its turn before one comes back", Ideas.ALL.toSet(), List(250) { none.next(emptyList()) }.toSet())
         for (own in listOf(listOf("Mine"), listOf("Mine", "Other"), listOf("Mine", "Other", "Third"))) {
             val ideas = Ideas(kotlin.random.Random(2)); val shown = List(1_000) { ideas.next(own) }
             assertTrue("never twice in a row", shown.zipWithNext().none { (a, b) -> a == b })
             val yours = shown.count { it in own }
-            assertTrue("$own: $yours", yours in (if (own.size == 1) 380..500 else 650..850))
+            assertTrue("$own: $yours", yours in 170..300); assertTrue("they take turns", own.all { o -> shown.count { it == o } in yours / own.size - 5..yours / own.size + 5 })
+            assertEquals("a new one comes first", "New", ideas.next(own + "New", listOf("New")))
         }
     }
 
@@ -169,6 +178,9 @@ class LabsTest {
         assertTrue(fresh("com.example.camera")); assertFalse(fresh("com.example.maps"))
         assertTrue(Repo.opening("com.example.maps")!!.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED != 0)
         assertNull(Repo.opening("com.example.gone"))
+        // It works in every mode, and nobody has to choose it.
+        Repo.update { State(keys = listOf(Key("k", "Fridge", ""))).orSimple().lock(SteadyClock.now()) }
+        assertFalse(Repo.blocks("com.example.camera")); assertTrue(Repo.blocks("com.example.maps")); assertTrue("com.example.camera" in Repo.openApps()); assertFalse("com.example.camera" in Repo.alwaysOnApps())
     }
 
     @Test fun theIslandSaysThatALockWasASurprise() {
@@ -206,7 +218,7 @@ class LabsTest {
         scan(Screen.QR, code); assertEquals("named before it was made", "Shed", Repo.state.value.keys.single().name)
         assertTrue(Repo.state.value.keys.single().printed); assertNull(Repo.newCode); assertEquals("to print it again", code, Repo.codes.values.single())
         assertFalse("never in a setup file", code in Repo.state.value.toJson())
-        scan(Screen.HOME, code); assertTrue(Repo.state.value.locked); assertEquals(Screen.HOME, a.screen)
+        scan(Screen.HOME, code); assertTrue("asks which mode and how long", a.pickMode); a.report(Repo.lockNow("w")); assertTrue(Repo.state.value.locked); assertEquals(Screen.HOME, a.screen)
         a.openCode(Repo.state.value.keys.single().id); assertEquals("never shown during a lock", Screen.HOME, a.screen)
         scan(Screen.HOME, "https://example.com"); assertTrue(Repo.state.value.locked); assertEquals("keeps looking", Screen.SCAN, a.screen)
         scan(Screen.HOME, code); assertFalse(Repo.state.value.locked); assertTrue(a.justUnlocked)

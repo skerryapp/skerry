@@ -1,5 +1,8 @@
 package dev.nfckey.applock
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
@@ -40,9 +43,8 @@ fun Page(title: String, intro: String?, content: @Composable ColumnScope.() -> U
 
 /** For the pages of everything that locks by itself. */
 @Composable
-fun NeedsKey(a: MainActivity, state: State, mode: Boolean = true) {
-    if (mode && state.noMode) Card("Pick a mode first", "It says which apps are allowed.", "Pick a mode", { a.screen = Screen.SUGGEST })
-    else if (state.keys.isEmpty()) Card("Nothing locks until you add a tag or a printed code", "What you choose here is kept, and starts once you add one.", "Print a QR code", a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing)
+fun NeedsKey(a: MainActivity, state: State) {
+    if (state.keys.isEmpty()) Card("Nothing locks until you add a tag or a printed code", "What you choose here is kept, and starts once you add one.", PRINT, a::makeCode, "Use a tag".takeIf { a.hasNfc }, a::startPairing)
 }
 
 const val AUTO_OFF = "Automatic locks are off. Turn them back on from the Lock tab."
@@ -56,9 +58,28 @@ fun State.problem(s: Schedule): String? {
         s.once != null && clash != null -> "You already have a plan then: ${clash.title()}. Change either one.".wholeTimes()
         s.days.isEmpty() -> "Pick at least one day."
         !s.fits -> "That doesn't fit in ${minutesLabel(s.windowMinutes)}. Lower the total or raise the longest lock."
-        clash != null -> "${mode(clash.mode).spoken} already runs then: ${clash.title()}. Change either one.".wholeTimes()
+        clash != null -> clashText(s, clash).wholeTimes()
         else -> null
     }
+}
+
+/** Says the nearest hours that fit, if moving one end is enough. */
+private fun State.clashText(s: Schedule, other: Schedule): String {
+    val name = if (other.mode == s.mode) "its other time" else mode(other.mode).spoken
+    fun fits(new: Schedule) = new.windowMinutes < s.windowMinutes && new.from != new.to && clashes(new).isEmpty()
+    return when {
+        fits(s.copy(from = other.to)) -> "${capital(name)} is on until ${clock(other.to)}. Start at ${clock(other.to)} or later, or change $name first."
+        fits(s.copy(to = other.from)) -> "${capital(name)} starts at ${clock(other.from)}. End by then, or change $name first."
+        else -> "${capital(name)} is on then: ${other.title()}. Pick other hours, or change $name first."
+    }
+}
+
+/** Daytime lies underneath, so a mode of your own just takes these hours. */
+private fun State.stepsAside(s: Schedule): String? {
+    if (s.random || s.once != null || mode(s.mode).isSimple) return null
+    val day = schedules.filter { mode(it.mode).isSimple }.find { it.overlaps(s) } ?: return null
+    val after = (s.to - day.from).mod(24 * 60) < day.windowMinutes
+    return "${mode(day.mode).name} steps aside during these hours${if (after) ", and goes on afterwards" else ""}."
 }
 
 /** Nothing here counts until it's saved, so half-changed times never lock the phone. */
@@ -69,25 +90,21 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
     val new = a.settingUp
     val mode = state.mode(s.mode)
     val next = if (mode.everything) "Done" else "Next"
-    // Most people want only a start and an end. A mode that locks by surprise already, such as Hideaway, says so at the top.
-    val surprise = remember(s.id) { s.random }
-    var options by remember(s.id) { mutableStateOf(false) }
-    @Composable
-    fun Ways() {
-        Choice("The whole time", "Locked from start to finish.", !s.random) { a.editing = s.copy(total = 0) }
-        Choice("By surprise", "${mode.spoken} comes at moments you don't expect, inside the hours you pick.", s.random) { if (!s.random) a.editing = s.copy(total = 120) }
-    }
     Page(
-        "When should ${mode.spoken} lock?",
-        if (new) "You can change this at any time." else if (surprise) "Pick how to lock, then the days and hours." else "Pick the days and hours.",
+        if (new || exists) "When should ${mode.spoken} lock?" else "Add another time",
+        if (new) "You can change this at any time." else if (exists) "Pick the days and hours." else "For ${mode.spoken}.",
     ) {
-        if (new) SwitchRow("Lock at set times", if (a.byItself) "On the days and hours below. Switch this off to lock only by hand." else "Off, so ${mode.spoken} only locks when you lock by hand${if (state.usable.any { it.id != mode.id }) " and choose ${mode.spoken}" else ""}.", a.byItself) { a.byItself = it }
+        if (new) SwitchRow("Lock by itself", if (a.byItself) "On the days and hours below. Switch this off to lock only by hand." else "Off, so ${mode.spoken} only locks when you lock by hand${if (state.usable.any { it.id != mode.id }) " and choose ${mode.spoken}" else ""}.", a.byItself) { a.byItself = it }
         val appsNext = "Next, you'll choose which apps to allow. Everything else is blocked.".takeIf { new && !mode.everything }
         if (new && !a.byItself) {
             appsNext?.let { Text(it, color = Muted) }
             return@Page Button(onClick = { if (mode.everything) a.saveMode() else a.closeEditor() }) { Text(next) }
         }
-        if (surprise) Ways()
+        // The first question for a new time. Later on it stays what it is.
+        if (!new && !exists) {
+            Choice("Schedule", "You choose the days and hours.", !s.random) { a.editing = s.copy(total = 0) }
+            Choice("Surprise", "Short locks when you don't expect them.", s.random) { if (!s.random) a.editing = s.copy(total = 120, days = s.days.ifEmpty { DayOfWeek.entries.toSet() }) }
+        }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             DayOfWeek.entries.forEach { d ->
                 val on = d in s.days
@@ -100,7 +117,6 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
         }
         TimeRow("From", s.from) { a.editing = s.copy(from = it) }
         TimeRow(if (s.to <= s.from) "To (next day)" else "To", s.to) { a.editing = s.copy(to = it) }
-        if (!surprise) { if (options) Ways() else TextButton(onClick = { options = true }) { Text("More options") } }
         if (s.random) {
             Stepper("Total time a day", minutesLabel(s.total), s.total > 15, s.total < 12 * 60) { a.editing = s.copy(total = s.total + 15 * it) }
             state.together(s)?.let { Text(it, color = Accent, style = MaterialTheme.typography.bodyMedium) }
@@ -113,8 +129,13 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
         val problem = state.problem(s)
         val clash = state.clashes(s).firstOrNull()
         Notice(s, state, problem)
+        if (s.random && state.coversAll(s)) Text("${mode.spoken} is on during all of these hours already, so a surprise changes nothing. Pick others, or shorten its hours first.", color = Accent)
         if (clash != null && problem != null && s.days.isNotEmpty()) OutlinedButton(onClick = { a.editInstead(clash) }) {
             Text(if (clash.mode == s.mode) "Change its other time" else "Change ${state.mode(clash.mode).spoken}")
+        }
+        if (problem == null) state.stepsAside(s)?.let { Text(it, color = Accent) }
+        if (new && mode.own) Offer(if (s.random) "Rather know when it locks?" else "Want short locks when you don't expect them?", if (s.random) "Lock the whole time" else "Make it a surprise") {
+            a.editing = s.copy(total = if (s.random) 0 else 120)
         }
         appsNext?.let { Text(it, color = Muted) }
         if (new) return@Page Button(enabled = problem == null, onClick = {
@@ -125,6 +146,18 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
     }
 }
 
+/** A choice few people need, so it's only a line of text. */
+@Composable
+private fun Offer(question: String, action: String, onClick: () -> Unit) = Text(
+    buildAnnotatedString { append("$question "); withStyle(SpanStyle(Accent, fontWeight = FontWeight.SemiBold)) { append(action) } },
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp), color = Muted,
+)
+
+/** Whether the same mode locks at set times during the whole of these hours. */
+private fun State.coversAll(s: Schedule) = s.days.isNotEmpty() && s.days.all { d ->
+    times(mode(s.mode)).any { o -> !o.random && (o.always || d in o.days && (s.from - o.from).mod(24 * 60) + s.windowMinutes <= o.windowMinutes) }
+}
+
 /** Says what's wrong with these times, or that they are on already. */
 @Composable
 private fun Notice(s: Schedule, state: State, problem: String?) {
@@ -133,27 +166,27 @@ private fun Notice(s: Schedule, state: State, problem: String?) {
     notice?.let { Text(it, color = Accent) }
 }
 
-/** The same for an outing: one day, one start and one end. */
+/** The same for a plan: one day, one start and one end. */
 @Composable
 private fun EditOuting(a: MainActivity, s: Schedule, date: LocalDate, state: State) = Page(
-    if (a.invited) "You're invited" else "Plan ${state.mode(s.mode).aPlan}",
+    if (a.invited) "You're invited" else PLAN,
     if (a.invited) "Phones away, together. Your phone locks by itself this one time. Nothing is planned until you press \"Save\"." else "${state.mode(s.mode).spoken} locks by itself this one time. When it's over, the plan is gone.",
 ) {
     val exists = state.schedules.any { it.id == s.id }
     val problem = state.problem(s)
     if (state.autoOff) Text(AUTO_OFF, color = Accent)
-    NeedsKey(a, state, mode = false)
+    NeedsKey(a, state)
     DayRow(date) { a.editing = s.copy(once = it, days = setOf(it.dayOfWeek)) }
     TimeRow("From", s.from) { a.editing = s.copy(from = it) }
     TimeRow(if (s.to <= s.from) "To (next day)" else "To", s.to) { a.editing = s.copy(to = it) }
     Notice(s, state, problem)
-    if (a.invited) {
+    if (state.usable.size > 1) {
         Text("Which mode?", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
         // The one that is ticked at first comes first.
-        state.usable.sortedBy { !it.isOutside }.forEach { m -> Choice(m.name, m.summary(), m.id == s.mode) { a.editing = s.copy(mode = m.id) } }
+        state.usable.sortedBy { it.id != state.planMode()?.id }.forEach { m -> Choice(m.name, m.summary(), m.id == s.mode) { a.editing = s.copy(mode = m.id) } }
     }
     Text("If another mode is on by then, ${state.mode(s.mode).spoken} takes its place, and the other one goes on afterwards.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-    SaveOrDelete(a, s, if (exists) "Cancel this ${state.mode(s.mode).plan}" else null)
+    SaveOrDelete(a, s, if (exists) "Cancel this plan" else null)
     if (!a.invited) {
         OutlinedButton(onClick = a::sendInvite) { Text(INVITES) }
         Text("Saves this plan and lets you send a link with the day and time, and nothing else. ${BuildConfig.APP_NAME} can't tell who joins, so ask them to answer you.", color = Muted, style = MaterialTheme.typography.bodyMedium)
@@ -187,7 +220,7 @@ class Swiped {
 }
 
 @Composable
-fun SwipeTime(a: MainActivity, state: State, swiped: Swiped, s: Schedule, hint: String) = key(s.id) {
+fun SwipeTime(a: MainActivity, state: State, swiped: Swiped, s: Schedule, hint: String?) = key(s.id) {
     SwipeToDelete(swiped.open == s.id, { swiped.open = if (it) s.id else null }, {
         swiped.open = null
         swiped.gone = s to state.schedules
@@ -234,21 +267,21 @@ fun NameField(label: String, saved: String, modifier: Modifier = Modifier, fix: 
     )
 }
 
-/** On the page of Outside, below the times that repeat. */
+/** Only an idea for now: see [LabsScreen]. Plans and invites from earlier versions still work. */
+const val PLAN = "Phones down with a friend"
+
+/** On the Modes page, for whoever still has one: a single time on one day. */
 @Composable
-fun Outings(a: MainActivity, mode: Mode, state: State, swiped: Swiped) = Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
-    val planned = state.outings(mode)
-    fun plan() = a.editSchedule(state.newOuting(mode.id, Instant.ofEpochMilli(SteadyClock.now()).atZone(Repo.zone()).toLocalDate()))
-    if (planned.isEmpty()) return@Column Card("Plan ${mode.aPlan}", "Pick a day, a start and an end. Your phone then locks in ${mode.spoken} by itself, just that once.", "Plan ${mode.aPlan}", ::plan)
-    Text("Planned ${mode.plan}s", fontWeight = FontWeight.SemiBold)
-    planned.forEach { s -> SwipeTime(a, state, swiped, s, "Just once. Swipe to delete.") }
-    TextButton(onClick = ::plan) { Text("Plan another ${mode.plan}") }
+fun Plans(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    val swiped = remember { Swiped() }
+    state.schedules.filter { it.once != null }.sortedWith(compareBy({ it.once }, { it.from })).forEach { s -> SwipeTime(a, state, swiped, s, "${state.mode(s.mode).spoken}. Swipe to delete.") }
+    UndoTime(state, swiped)
 }
 
 /** For leaving a page with something unsaved. Times that can't work are neither kept nor dropped without a word. */
 @Composable
 fun AskTimes(a: MainActivity, s: Schedule, state: State) = if (state.problem(s) != null) BadTimes(a, s, state)
-    else Window(if (state.schedules.any { it.id == s.id }) "Save your changes?" else if (s.once != null) "Save this ${state.mode(s.mode).plan}?" else "Save this time?", s.title().wholeTimes(), { a.askTimes = false }) {
+    else Window(if (state.schedules.any { it.id == s.id }) "Save your changes?" else if (s.once != null) "Save this plan?" else "Save this time?", s.title().wholeTimes(), { a.askTimes = false }) {
         Button(onClick = a::saveTimes, Modifier.fillMaxWidth()) { Text("Save") }
         OutlinedButton(onClick = a::closeEditor, Modifier.fillMaxWidth()) { Text("Don't save") }
     }
@@ -280,7 +313,7 @@ private fun DayRow(date: LocalDate, onPick: (LocalDate) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeRow(label: String, minute: Int, onPick: (Int) -> Unit) {
+fun TimeRow(label: String, minute: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row2(label, clock(minute)) { open = true }
     if (!open) return
@@ -294,7 +327,7 @@ private fun TimeRow(label: String, minute: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun Choice(title: String, body: String, on: Boolean, onClick: () -> Unit) = Row(
+fun Choice(title: String, body: String, on: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable(onClick = onClick).padding(12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {

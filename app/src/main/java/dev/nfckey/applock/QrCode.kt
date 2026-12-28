@@ -75,7 +75,7 @@ object QrCode {
         canvas.clipPath(Path().apply { addRoundRect(0f, 0f, 1000f, tall, 70f, 70f, Path.Direction.CW) })
         canvas.drawRect(0f, 0f, 1000f, tall, fill(SKY))
         words(BuildConfig.APP_NAME, 132f, 96f, INK, true)
-        words("Lock your phone. Find your island.", 196f, 42f, DEEP, false)
+        words(TAGLINE, 196f, 42f, DEEP, false)
         canvas.drawRoundRect(80f, 240f, 920f, 1080f, 48f, 48f, fill(Color.WHITE))
         val code = matrix(text)
         val dot = 840f / (code.width + 8)

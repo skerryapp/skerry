@@ -60,7 +60,7 @@ class TagFlowTest {
     private fun pairBrick(a: MainActivity) {
         a.startPairing(); a.onTag(scan(brick)); pass(1500); a.onTag(scan(brick))
         assertTrue("a name first", Repo.state.value.keys.isEmpty()); a.addKey(a.newKey!!.copy(name = "Fridge"))
-        assertTrue(a.askSpare); a.askSpare = false
+        assertEquals(!Repo.guide, a.askSpare); a.askSpare = false
         assertEquals("Fridge", Repo.state.value.keys.single().name); assertEquals(1, Repo.state.value.keys.size)
         assertFalse("pairing must not lock", Repo.state.value.locked)
     }
@@ -68,7 +68,7 @@ class TagFlowTest {
     @Test fun pairThenLockAndUnlockWithAppOpen() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         pairBrick(a)
-        pass(3000); a.onTag(scan(brick)); assertTrue(Repo.state.value.locked)
+        pass(3000); a.onTag(scan(brick)); assertTrue(a.pickMode); a.report(Repo.lockNow(FIRST_MODE, 60)); assertTrue(Repo.state.value.locked)
         pass(3000); a.onTag(scan(byteArrayOf(4, 9, 9, 9, 9, 9, 9))); assertTrue(Repo.state.value.locked)
         pass(3000); a.onTag(scan(brick)); assertFalse(Repo.state.value.locked)
     }
@@ -82,7 +82,7 @@ class TagFlowTest {
     @Test fun tapFromHomeScreenLocksOnceEvenIfSeenAgain() {
         Repo.update { it.copy(keys = listOf(Key(tagKeyId(brick, null)!!, "Key 1", ""))) }
         val a = Robolectric.buildActivity(MainActivity::class.java, tapIntent(brick)).setup().get()
-        assertTrue(Repo.state.value.locked)
+        assertTrue(a.pickMode); a.report(Repo.lockNow(FIRST_MODE)); assertTrue(Repo.state.value.locked)
         pass(400); a.onTag(scan(brick))
         assertTrue("same physical tap", Repo.state.value.locked)
     }
@@ -103,7 +103,7 @@ class TagFlowTest {
         assertNull(opens("com.example.social"))
         Repo.update { it.copy(keys = listOf(Key("k", "K", ""))) }
         shadowOf(app.getSystemService(android.app.admin.DevicePolicyManager::class.java)).setActiveAdmin(ComponentName(app, LockAdmin::class.java))
-        assertEquals(Tap.LOCKED, Repo.lockNow())
+        assertEquals(Tap.LOCKED, Repo.lockNow(FIRST_MODE))
         assertNull(opens("com.example.maps"))
         assertEquals(BlockedActivity::class.java.name, opens("com.example.social")?.component?.className)
         assertNotNull(opens("com.android.settings"))
@@ -121,14 +121,14 @@ class TagFlowTest {
             s.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply { packageName = "com.example.voice"; className = screen })
             return shadowOf(app).nextStartedActivity
         }
-        Repo.update { it.copy(keys = listOf(Key("k", "K", ""))) }; assertEquals(Tap.LOCKED, Repo.lockNow())
+        Repo.update { it.copy(keys = listOf(Key("k", "K", ""))) }; assertEquals(Tap.LOCKED, Repo.lockNow(FIRST_MODE))
         assertNull(opens(window.className))
         assertNotNull("the rest of that app is", opens("com.example.voice.Main"))
     }
 
     @Test fun timedUnlockAfterATapFromTheBlockScreen() {
         Repo.update { it.copy(keys = listOf(Key(tagKeyId(brick, null)!!, "Key 1", ""))) }
-        Repo.lockNow()
+        Repo.lockNow(FIRST_MODE)
         val a = Robolectric.buildActivity(BlockedActivity::class.java, Intent().putExtra(BlockedActivity.PACKAGE, "com.example.social")).setup().get()
         a.onTag(scan(brick))
         assertFalse(Repo.state.value.locked); assertFalse("waits for the choice", a.isFinishing)
@@ -149,14 +149,14 @@ class TagFlowTest {
         Repo.update { it.copy(keys = listOf(Key("k", "Key 1", ""))) }
         install("before")
         assertFalse(Repo.blocks("before"))
-        Repo.lockNow(); pass(60_000)
+        Repo.lockNow(FIRST_MODE); pass(60_000)
         install("during")
         assertTrue(Repo.blocks("during")); assertFalse(Repo.blocks("before"))
         Repo.tap("k"); pass(60_000); install("onbreak")
         assertFalse(Repo.blocks("onbreak"))
         pass(DEFAULT_UNLOCK * 60_000L); Repo.tick()
         assertTrue(Repo.blocks("onbreak")); assertTrue(Repo.blocks("during")); assertFalse(Repo.blocks("before"))
-        Repo.tap("k"); Repo.chooseUnlock(null); pass(1000); Repo.lockNow()
+        Repo.tap("k"); Repo.chooseUnlock(null); pass(1000); Repo.lockNow(FIRST_MODE)
         assertFalse("a later lock goes by your modes", Repo.blocks("during"))
     }
 
@@ -165,11 +165,11 @@ class TagFlowTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val main = shadowOf(android.os.Looper.getMainLooper())
         a.screen = Screen.HELP; main.idleFor(Duration.ofSeconds(1))
-        Repo.lockNow(); main.idleFor(Duration.ofSeconds(1))
+        Repo.lockNow(FIRST_MODE); main.idleFor(Duration.ofSeconds(1))
         assertTrue(Repo.state.value.locked)
         assertEquals("emergency unlock must stay reachable", Screen.HELP, a.screen)
         Repo.update { it.unlock() }; a.screen = Screen.EMERGENCY; main.idleFor(Duration.ofSeconds(1))
-        Repo.lockNow(); main.idleFor(Duration.ofSeconds(1))
+        Repo.lockNow(FIRST_MODE); main.idleFor(Duration.ofSeconds(1))
         assertTrue(Repo.state.value.locked)
         assertEquals("on its own page too", Screen.EMERGENCY, a.screen)
     }
@@ -194,7 +194,7 @@ class TagFlowTest {
         fun tap() { runCatching { tile.onClick() } }
         tap(); assertFalse("no key yet", Repo.state.value.locked)
         pairBrick(a)
-        tap(); assertTrue(Repo.state.value.locked)
+        tap(); assertFalse("asks first", Repo.state.value.locked); Repo.lockNow(FIRST_MODE)
         tap(); assertTrue(Repo.state.value.locked)
     }
 
@@ -238,19 +238,37 @@ class TagFlowTest {
         Repo.guide(true)
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         pairBrick(a); assertEquals("back to the guide", Screen.HOME, a.screen)
-        assertFalse(Repo.guideRead); Repo.guideRead = true; Repo.guideSkipped = setOf("CAR")
-        Repo.init(app); assertTrue(Repo.guide); assertTrue(Repo.guideRead); assertEquals(setOf("CAR"), Repo.guideSkipped)
-        Repo.guide(false); Repo.guide(true)
-        assertFalse("started over", Repo.guideRead); assertTrue(Repo.guideSkipped.isEmpty())
+        assertFalse("one thing at a time", a.askSpare)
+        Repo.guidePage = "WHEN"
+        Repo.init(app); assertTrue(Repo.guide); assertEquals("closed and opened again", "WHEN", Repo.guidePage)
+        Repo.guide(false); Repo.guide(true); assertNull("started over", Repo.guidePage)
         Repo.guide(false)
     }
 
-    /** On a new phone, texts keep coming in. Whoever updates keeps the list they made. */
-    @Test fun theTextingAppIsAlwaysOnFromTheStart() {
-        val prefs = app.getSharedPreferences("app", 0)
+    /** Going to bed in the middle of the setup, before its last page asks when to start. */
+    @Test fun nothingLocksInTheMiddleOfTheFirstSetup() {
+        Repo.guide(true)
+        val now = SteadyClock.now(); val m = java.time.Instant.ofEpochMilli(now).atZone(Repo.zone()).run { hour * 60 + minute }
+        Repo.update { it.copy(keys = listOf(Key("k", "Desk", ""))).orSimple().dayAndNight((m + 1) % 1440, (m + 700) % 1440, now, Repo.zone()) }
+        pass(70_000); Repo.tick(); assertFalse(Repo.state.value.locked)
+        Repo.guide(false); Repo.update { it.startReady(SteadyClock.now(), Repo.zone()) }; assertTrue(Repo.state.value.locked)
+    }
+
+    @Test fun theTagOfTheSetupIsNamedAfterItsPlace() {
+        Repo.guide(true)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.newCode("Closet"); val code = Repo.newCode; a.newCode("Desk"); assertEquals("it may be on paper already", code, Repo.newCode); assertEquals("Desk", Repo.codeName)
+        a.place = "Sock drawer"; a.startPairing(); a.onTag(scan(brick)); pass(1500); a.onTag(scan(brick))
+        assertEquals("Sock drawer", Repo.state.value.keys.single().name); assertNull(Repo.newCode); assertEquals(Screen.HOME, a.screen)
+        Repo.guide(false)
+    }
+
+    /** On a new phone, texts keep coming in during the day, and Always On is empty. Whoever updates keeps the list they made. */
+    @Test fun theTextingAppIsInDaytimeFromTheStart() {
+        val prefs = app.getSharedPreferences("app", 0); fun day() = Repo.state.value.mode(FIRST_MODE).allowed
         org.robolectric.shadows.ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.texts")
-        prefs.edit().clear().commit(); Repo.init(app); assertEquals("new", setOf("com.texts"), Repo.state.value.alwaysOn)
-        Repo.edit { it.setAlwaysOn("com.texts", false) }; Repo.init(app); assertTrue("unticked, and it stays that way", Repo.state.value.alwaysOn.isEmpty())
+        prefs.edit().clear().commit(); Repo.init(app); assertEquals("new", setOf("com.texts"), day()); assertTrue(Repo.state.value.alwaysOn.isEmpty())
+        Repo.edit { s -> s.editMode(FIRST_MODE) { it.copy(allowed = emptySet()) } }; Repo.init(app); assertTrue("unticked, and it stays that way", day().isEmpty())
     }
 
     /** Per app since 0.19: past days are added even where their totals were saved before, and each only once. */
@@ -302,7 +320,7 @@ class TagFlowTest {
         a.editInstead(work); assertEquals(work, a.editing); assertFalse(a.settingUp)
         a.closeEditor(); assertEquals(new, a.editing); assertTrue(a.settingUp); assertEquals(Screen.EDIT_SCHEDULE, a.screen)
         a.closeEditor(); assertEquals(Screen.APPS, a.screen)
-        assertTrue(a.byItself); a.addMode(null, "Gym"); assertEquals("a blank one goes the same way", Screen.EDIT_SCHEDULE, a.screen); assertFalse(a.byItself)
+        assertTrue(a.byItself); a.addMode(null, "Gym"); assertEquals("a blank one goes the same way", Screen.EDIT_SCHEDULE, a.screen); assertTrue(a.byItself)
         a.closeEditor(); assertEquals(Screen.APPS, a.screen)
         a.dropMode(); assertEquals(listOf("w"), Repo.state.value.modes.filter { it.filled }.map { it.id })
         a.addMode(Suggestion.HIDEAWAY); a.saveMode(); assertEquals(Screen.MODES, a.screen); assertTrue(Repo.state.value.modes.last().filled)
@@ -342,7 +360,7 @@ class TagFlowTest {
         val list = s.appList(listOf(app("maps", "Maps", system = true, driving = true), app("smoke", "X-Sense", background = true), app("audible", "Audible", spoken = true, audio = true, driving = true), app("mail", "mail"), app("com.android.settings", "Settings", system = true)), setOf("com.android.settings", "not.here"))
         assertEquals("""
             Your apps: 3
-            Audible (audible) | suggested: Sleep, Outside, Headphones, Driving | ticked: Sleep
+            Audible (audible) | suggested: Sleep, Daytime, Headphones, Driving | ticked: Sleep
             mail (mail) | suggested: - | ticked: Work
             X-Sense (smoke) | suggested: Always On | ticked: Always On
 

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,14 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import java.io.File
 
-/** Decides when an app you chose under Labs waits a moment before it opens. Kept in memory only, so there is nothing to count. */
+/** Decides when an app you chose under Labs waits a moment before it opens. What you chose then is written down on this phone, for a fuller Activity tab later and for [Report]. */
 object Breather {
     /** Going back to an app within this time is still the same visit. */
     const val VISIT = 5 * 60_000L
 
-    /** When each of these apps was last seen in front. */
-    private val seen = mutableMapOf<String, Long>()
+    /** The app that was just opened from the pause. Android doesn't always say that it's in front then. */
+    var through: String? = null
 
     /** Called whenever a screen comes to the front, and every few seconds while it stays there. */
     fun check(context: Context, source: ComponentName) {
@@ -37,15 +37,19 @@ object Breather {
         if (pkg !in state.pauseApps) return
         // Blocked, so not a visit.
         if (state.locked && Repo.blocks(pkg)) return
-        val now = SystemClock.elapsedRealtime()
+        val now = SteadyClock.now()
         if (state.waitsFor(pkg) && !visiting(pkg, now) && !inCall(context) && !Repo.isVoiceTyping(source))
             context.startActivity(Intent(context, PauseActivity::class.java).putExtra(PauseActivity.PACKAGE, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         else opened(pkg, now)
     }
 
-    fun opened(pkg: String, now: Long = SystemClock.elapsedRealtime()) { seen[pkg] = now }
+    /** "time,app,what", such as "Not now". */
+    fun note(context: Context, pkg: String, what: String) { runCatching { File(context.filesDir, Usage.PAUSES).appendText("${System.currentTimeMillis()},$pkg,$what\n") } }
 
-    fun visiting(pkg: String, now: Long) = seen[pkg]?.let { now - it < VISIT } == true
+    /** Saved, so that a restart of this app doesn't make you wait again. */
+    fun opened(pkg: String, now: Long = SteadyClock.now()) = Repo.seen(pkg, now)
+
+    fun visiting(pkg: String, now: Long) = Repo.lastSeen(pkg)?.let { now - it in 0 until VISIT } == true
 
     /** A call through an app like WhatsApp, ringing or going on, must never have to wait. */
     fun inCall(context: Context) = context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
@@ -66,12 +70,12 @@ class PauseActivity : ComponentActivity() {
                 val state by Repo.state.collectAsState()
                 // The lock has its own screen for this app, and in the car it just opens.
                 LaunchedEffect(state) { if (!state.waitsFor(pkg)) finish() }
-                BackHandler { goHome() }
+                BackHandler { notNow() }
                 val name = remember(pkg) { runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("This app") }
                 var left by rememberSaveable(visit) { mutableIntStateOf(MOMENT) }
                 // Only while it can be seen: Compose stops its clock when the screen is off or covered.
                 LaunchedEffect(visit) { while (left > 0) { withFrameNanos {}; delay(1_000); left-- } }
-                Moment(name, idea, idea in state.toDo, left, ::goHome) { Breather.opened(pkg); finish() }
+                Moment(name, idea, idea in state.toDo, left, ::notNow) { Breather.note(this, pkg, "Opened"); Breather.opened(pkg); Breather.through = pkg; finish() }
             }
         }
     }
@@ -90,7 +94,13 @@ class PauseActivity : ComponentActivity() {
 
     private fun show(intent: Intent, before: String?) {
         pkg = intent.getStringExtra(PACKAGE).orEmpty()
-        idea = before ?: ideas.next(Repo.state.value.toDo)
+        Breather.through = null
+        idea = before ?: Repo.state.value.toDo.let { own -> ideas.next(own, own - Repo.ideasShown).also { if (it in own) Repo.ideasShown = Repo.ideasShown.intersect(own.toSet()) + it } }.also { Breather.note(this, pkg, "Shown") }
+    }
+
+    private fun notNow() {
+        Breather.note(this, pkg, "Not now")
+        goHome()
     }
 
     private fun goHome() {

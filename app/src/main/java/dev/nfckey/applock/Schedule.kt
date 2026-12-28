@@ -37,6 +37,8 @@ data class Schedule(
 ) {
     fun on(now: Long) = now >= offUntil
     val random get() = total > 0
+    /** Every day around the clock. */
+    val always get() = once == null && !random && from == to && days.size == 7
     val windowMinutes get() = if (to > from) to - from else to - from + 24 * 60
     private val fewest get() = (total + longest - 1) / longest
     val fits get() = !random || total + GAP * (fewest - 1) <= windowMinutes
@@ -46,7 +48,7 @@ data class Schedule(
      * moment in their hours, and saying more would give them away.
      */
     fun overlaps(o: Schedule): Boolean {
-        if (random || o.random) return false
+        if (random || o.random || always != o.always) return false
         // An outing takes the place of any mode, so only another outing can be in its way.
         if (once != null || o.once != null) return once != null && o.once != null && ZoneOffset.UTC.let { z -> window(once, z).let { a -> o.window(o.once, z).let { b -> a.start < b.end && b.start < a.end } } }
         // Minutes since Monday began. Sunday night runs on into Monday.
@@ -103,7 +105,7 @@ data class Schedule(
 
     fun over(now: Long, zone: ZoneId) = once != null && window(once, zone).end <= now
 
-    fun title() = "${once?.let(::day) ?: daysLabel(days)}, ${clock(from)} to ${clock(to)}"
+    fun title() = if (always) "All the time" else "${once?.let(::day) ?: daysLabel(days)}, ${clock(from)} to ${clock(to)}"
     fun subtitle() = if (random) "By surprise: ${minutesLabel(total)} a day, up to ${minutesLabel(minOf(longest, total))} each" else "The whole time"
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("days", JSONArray(days.map { it.value }.sorted()))

@@ -41,13 +41,30 @@ object Backup {
         PendingIntent.getBroadcast(context, 0, Intent(context, WatchReceiver::class.java), PendingIntent.FLAG_IMMUTABLE),
     )
 
+    private var armedAt = 0L
+
+    /**
+     * During a lock, asks Android to start this app again in about a minute, and keeps putting that off for as long as it runs.
+     * So it only ever happens after the app was closed, such as with "Stop" in Android's list of active apps.
+     */
+    fun stillHere(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (!Repo.state.value.active || armedAt != 0L && now - armedAt < WAKE / 2) return
+        armedAt = now
+        context.getSystemService(AlarmManager::class.java).set(AlarmManager.ELAPSED_REALTIME, now + WAKE, PendingIntent.getBroadcast(context, 1, Intent(context, WatchReceiver::class.java), PendingIntent.FLAG_IMMUTABLE))
+    }
+    private const val WAKE = 45_000L
+
     /** Waits a moment first, because Android needs one to connect the main blocker. */
     fun checkSoon(context: Context, then: () -> Unit = {}) {
-        main.postDelayed({ check(context.applicationContext); then() }, SETTLE)
+        main.postDelayed({ Trouble.guard("the check") { check(context.applicationContext) }; then() }, SETTLE)
     }
 
-    private fun check(context: Context) {
+    /** Only for when the main blocker should be running and isn't. Called again and again, so it does nothing if the backup is on already. */
+    fun check(context: Context) {
+        stillHere(context)
         if (BlockerService.running) return blockerIsBack(context)
+        if (BackupService.running) return
         Repo.tick()
         val state = Repo.state.value
         if (state.keys.isEmpty() || !(state.active || state.schedules.isNotEmpty() || state.cars.isNotEmpty())) return
@@ -60,7 +77,8 @@ object Backup {
 
     fun blockerIsBack(context: Context) {
         Repo.warned = false
-        context.stopService(Intent(context, BackupService::class.java))
+        // Never through Android: a service that is stopped just before it gets going counts as a crash.
+        BackupService.stop()
         context.getSystemService(NotificationManager::class.java).cancel(NOTE)
     }
 
@@ -111,15 +129,18 @@ class BackupService : Service() {
 
     private val watch = object : Runnable {
         override fun run() {
-            Repo.tick()
-            if (BlockerService.running) return Backup.blockerIsBack(this@BackupService)
-            if (!Repo.state.value.active) return stopSelf()
             val lit = getSystemService(PowerManager::class.java).isInteractive
-            if (lit) {
-                look()
-                front?.let { Cover.check(this@BackupService, it) }
-            }
             handler.postDelayed(this, if (lit) 1_000 else 5_000)
+            Trouble.guard("the backup") {
+                Repo.tick()
+                if (BlockerService.running) return Backup.blockerIsBack(this@BackupService)
+                if (!Repo.state.value.active) return stop()
+                Backup.stillHere(this@BackupService)
+                if (lit) {
+                    look()
+                    front?.let { Cover.check(this@BackupService, it) }
+                }
+            }
         }
     }
 
@@ -127,12 +148,18 @@ class BackupService : Service() {
         val note = Backup.note(this, backup = true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(Backup.NOTE, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(Backup.NOTE, note)
+        if (current == null) Trouble.note("The backup took over")
+        current = this
         handler.removeCallbacks(watch)
         handler.post(watch)
         return START_STICKY
     }
 
-    override fun onDestroy() = handler.removeCallbacksAndMessages(null)
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        if (current == this) current = null
+        Trouble.note("The backup ended")
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -147,6 +174,15 @@ class BackupService : Service() {
         }
         // Events can be written down a little late.
         seen = now - 3_000
+    }
+
+    companion object {
+        private var current: BackupService? = null
+
+        /** Whether it is really blocking right now, and not only allowed to. */
+        val running get() = current != null
+
+        fun stop() { current?.run { handler.removeCallbacksAndMessages(null); stopSelf() } }
     }
 }
 

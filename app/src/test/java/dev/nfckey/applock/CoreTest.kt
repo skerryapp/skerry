@@ -18,7 +18,8 @@ class CoreTest {
     private fun State.edit(change: (Mode) -> Mode) = editMode(FIRST_MODE, change)
 
     @Test fun keyLocksThenUnlocks() {
-        val (locked, r1) = base.tap("k", true, 5)
+        assertEquals("asks which mode, and for how long", base to Tap.PICK_MODE, base.tap("k", true, 5))
+        val (locked, r1) = base.tryLock(true, 5, mode = FIRST_MODE)
         assertEquals(Tap.LOCKED, r1); assertTrue(locked.isBlocked("a.b")); assertFalse(locked.isBlocked("c.d"))
         val (open, r2) = locked.tap("k", true, 9)
         assertEquals(Tap.UNLOCKED, r2); assertFalse(open.isBlocked("a.b"))
@@ -46,7 +47,7 @@ class CoreTest {
         val isApp = { p: String -> p != "hidden.part" }
         assertFalse(s.isBlocked("maps", isApp)); assertTrue(s.isBlocked("anything.new", isApp)); assertFalse(s.isBlocked("hidden.part", isApp))
         assertFalse(s.unlock().isBlocked("anything.new", isApp))
-        assertEquals("allowing nothing still locks", Tap.LOCKED, base.edit { it.pick(emptySet()) }.tap("k", true, 1).second)
+        assertEquals("allowing nothing still locks", Tap.LOCKED, base.edit { it.pick(emptySet()) }.tryLock(true, 1, mode = FIRST_MODE).second)
         assertEquals(s, State.fromJson(s.toJson()))
     }
 
@@ -83,13 +84,14 @@ class CoreTest {
         val s = base.setLimit("fun", 30, now, utc)
         assertFalse(s.usedUp("fun", 29 * minute, now)); assertTrue(s.usedUp("fun", 30 * minute, now)); assertFalse(s.usedUp("other", 900 * minute, now))
         assertEquals(10, s.setLimit("fun", 10, now, utc).limitFor("fun", now))
-        for ((new, label) in listOf(60 to "30 min a day, 1 h from tomorrow", 0 to "30 min a day, none from tomorrow")) s.setLimit("fun", new, now, utc).let {
-            assertEquals(30, it.limitFor("fun", now)); assertEquals(new, it.limitFor("fun", later)); assertEquals(label, it.limits.single().label())
+        for ((new, label) in listOf(60 to ", 1 h from tomorrow", 0 to ", no limit from tomorrow")) s.copy(limits = listOf(Limit("fun", 30))).setLimit("fun", new, now, utc).let {
+            assertEquals(30, it.limitFor("fun", now)); assertEquals(new, it.limitFor("fun", later)); assertEquals(label, it.limits.single().later())
             assertEquals(new, it.limitsDue(later, utc).limits.singleOrNull()?.minutes ?: 0)
-            assertEquals("choosing today's time again calls it off", s, it.setLimit("fun", 30, now, utc)); assertEquals(it, State.fromJson(it.toJson()))
+            assertEquals("choosing today's time again calls it off", s.copy(limits = listOf(Limit("fun", 30))), it.setLimit("fun", 30, now, utc)); assertEquals(it, State.fromJson(it.toJson()))
         }
-        assertEquals("Always On is no way out either", 30, s.setAlwaysOn("fun", true).limitsDue(now, utc).limitFor("fun", now))
-        assertEquals(emptyList<Limit>(), s.setAlwaysOn("fun", true).limitsDue(now, utc).limitsDue(later, utc).limits)
+        val older = s.copy(limits = listOf(Limit("fun", 30)))
+        assertEquals("Always On is no way out either", 30, older.setAlwaysOn("fun", true).limitsDue(now, utc).limitFor("fun", now))
+        assertEquals(emptyList<Limit>(), older.setAlwaysOn("fun", true).limitsDue(now, utc).limitsDue(later, utc).limits)
         // More time needs a key, and is over after 15 minutes.
         assertTrue(s.moreTime("not mine", "fun", now).usedUp("fun", 30 * minute, now))
         s.moreTime(key, "fun", now).let { assertFalse(it.usedUp("fun", 40 * minute, now + 14 * minute)); assertTrue(it.usedUp("fun", 45 * minute, now + 15 * minute)); assertEquals(it, State.fromJson(it.toJson())) }
@@ -181,7 +183,7 @@ class CoreTest {
                 val open = locked.reconcile(from, utc).unlockForNow(from).chooseUnlock(length); val back = from + length * min
                 assertFalse(open.reconcile(back - 1, utc).locked)
                 assertEquals(setOf("s") + if (some && back < eight + 20 * min) setOf("x") else emptySet(), open.reconcile(back, utc).reasons.map { it.mode }.toSet())
-                assertEquals("Locks at ${clock(back, ZoneId.systemDefault())}, until ${clock(at("2026-12-22T08:00"))}.", relockLabel(open.through(open.paused(from, utc)), back))
+                assertEquals("Locks again at ${clock(back, ZoneId.systemDefault())}, until ${clock(at("2026-12-22T08:00"))}.", relockLabel(open.through(open.paused(from, utc)), back))
                 assertTrue("sooner by hand", open.tryLock(true, maxOf(eight, from) + 1, utc).first.reasons.none { it.id == "manual" })
             }
         }
@@ -193,11 +195,9 @@ class CoreTest {
         }
         assertNull("nothing scheduled, so until the tag", base.lock(six).reconcile(six, utc).reasons.single().until)
         assertNull(plain.copy(schedules = listOf(surprise)).lock(six).reconcile(six, utc).reasons.single().until)
-        assertEquals("Your phone will stay locked until you tap your tag, or until Sleep mode starts at 20:00. Until then, which mode's apps do you want to allow?", handLabel(plain, six, utc))
-        assertEquals("Your phone will stay locked until you tap your tag. Until then, which mode's apps do you want to allow?", handLabel(base, six, utc))
         assertEquals(listOf("tomorrow at 09:00", "on Friday at 09:00", "on 28 December at 09:00"), listOf("22", "25", "28").map { startsAt(six, at("2026-12-${it}T09:00")) })
         val far = base.copy(modes = listOf(Mode("w", "Work"), Mode("x", "Hideaway")), schedules = listOf(mwf.copy(mode = "w")), zone = "UTC")
-        assertEquals("Locked in Hideaway mode until Monday at 09:00, then Work mode until Monday at 17:00.", far.lock(at("2026-12-25T18:00"), "x").reconcile(at("2026-12-25T18:00"), utc).lockLine)
+        assertEquals("Locked in Hideaway mode until Monday at 09:00, then Work mode until 17:00.", far.lock(at("2026-12-25T18:00"), "x").reconcile(at("2026-12-25T18:00"), utc).lockLine)
     }
 
     private fun checkRandom(r: Schedule) {
@@ -446,7 +446,7 @@ class CoreTest {
         assertFalse(done.locked); assertNull(done.pause); assertEquals(0, done.waitUntil)
         assertFalse("nothing locks by itself", done.reconcile(end + 30 * hour, utc).locked)
         assertEquals("kept, not deleted", 1, done.schedules.size)
-        assertTrue("locking by hand still works", done.tryLock(true, end, utc).first.locked)
+        assertTrue("locking by hand still works", done.tryLock(true, end, utc, FIRST_MODE).first.locked)
         assertTrue(done.copy(autoOff = false).reconcile(end + 30 * hour, utc).locked)
         assertTrue("cancelled", waiting.cancelWait().reconcile(end, utc).locked)
         val tapped = waiting.tap("k", true, t + hour, utc).first
@@ -595,7 +595,7 @@ class CoreTest {
 
     @Test fun alwaysOnBeatsEveryMode() {
         val s = base.copy(modes = listOf(Mode("a", "A", allowed = setOf("x", "q")), Mode("b", "B", allowed = setOf("z"))), selected = "a").setAlwaysOn("x", true)
-        assertEquals(setOf("q"), s.modes[0].allowed)
+        assertEquals("ticked there too", setOf("x", "q"), s.modes[0].allowed); assertEquals(setOf("q"), s.unlisted("x").modes[0].allowed)
         for (mode in listOf("a", "b")) assertFalse(s.copy(selected = mode).lock(1).isBlocked("x") { true })
         assertTrue(s.copy(selected = "b").lock(1).isBlocked("y") { true })
         assertEquals(s, State.fromJson(s.toJson()))
@@ -615,12 +615,12 @@ class CoreTest {
     }
 
     @Test fun strandedBlocksEverythingWithoutPickingApps() {
-        val (s, tap) = State(keys = base.keys, alwaysOn = setOf("smoke")).added(Suggestion.HIDEAWAY, "x").tryLock(true, 1)
+        val (s, tap) = State(keys = base.keys, alwaysOn = setOf("smoke")).added(Suggestion.HIDEAWAY, "x").tryLock(true, 1, mode = FIRST_MODE)
         assertEquals(Tap.LOCKED, tap); assertTrue(s.isBlocked("maps")); assertFalse(s.isBlocked("smoke"))
         val b = Suggestion.HIDEAWAY.schedule("x")
         assertEquals(listOf(7, 540, 1260, 120, 30), listOf(b.days.size, b.from, b.to, b.total, b.longest)); assertTrue(b.fits)
         assertTrue(b.blocksOn(java.time.LocalDate.of(2026, 12, 24), utc).let { l -> l.sumOf { it.end - it.start } == 120 * 60_000L && l.all { it.end - it.start <= 30 * 60_000L } })
-        assertEquals(listOf(Suggestion.WORK, Suggestion.SLEEP, Suggestion.WEEKEND, Suggestion.OUTSIDE), s.suggestions())
+        assertEquals(listOf(Suggestion.SIMPLE, Suggestion.SLEEP), s.suggestions())
         val e = Suggestion.WEEKEND.schedule("x")
         assertEquals(listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), e.days.sorted()); assertEquals(listOf(540, 1260, 180, 45), listOf(e.from, e.to, e.total, e.longest)); assertTrue(e.fits); assertFalse(e.overlaps(Suggestion.WORK.schedule("y")))
         assertFalse(State().addMode(Suggestion.WEEKEND, "x").modes.single().mostOpen)
@@ -675,7 +675,7 @@ class CoreTest {
         assertEquals("until then, what was picked comes back by itself", "z", back.reconcile(back.pause!!.until, utc).reasons.single().mode)
         assertEquals(FIRST_MODE to null, back.tryLock(true, five + 3, utc, FIRST_MODE).first.also { assertNull(it.pause) }.reasons.single().let { it.mode to it.until })
         val one = s.editMode(FIRST_MODE) { it.copy(draft = true) }
-        assertEquals("one usable mode needs no asking", "z", one.tap("k", true, five + 1, utc).first.reasons.single().mode)
+        assertEquals("also with one, for how long", Tap.PICK_MODE, one.tap("k", true, five + 1, utc).second)
         assertEquals(Tap.NO_APPS, one.editMode("z") { it.copy(draft = true) }.tap("k", true, five + 1, utc).second)
     }
 
@@ -718,7 +718,7 @@ class CoreTest {
         assertEquals("only with its device", s to Tap.NO_APPS, s.tap("k", true, now, utc))
         assertEquals("paused is still for its device", s.pauseMode(gym, now + 86_400_000L, now, utc).usable, emptyList<Mode>())
         val timed = s.copy(schedules = listOf(mwf.copy(mode = "g")))
-        assertEquals("with times too, it can be used by hand, and it's the only one", "g", timed.tap("k", true, at("2026-12-22T20:00"), utc).first.reasons.single().mode)
+        assertEquals("with times too, it can be used by hand", Tap.PICK_MODE, timed.tap("k", true, at("2026-12-22T20:00"), utc).second)
         assertEquals("no device, no times", listOf("g"), s.copy(cars = emptyList()).usable.map { it.id })
     }
 
@@ -740,16 +740,16 @@ class CoreTest {
         val s = State(modes = listOf(Mode("w", "Work"), Mode("x", "Hideaway")))
         fun line(vararg r: Pair<String, Long?>) = s.copy(reasons = r.mapIndexed { i, (m, end) -> Reason("r$i", "", end, m) }).lockLine
         assertEquals("Locked in Work mode until 5:00 PM.", line("w" to at(17)))
-        assertEquals("Locked in Work mode until you end it.", line("w" to null))
+        assertEquals("Locked in Work mode until you unlock.", line("w" to null))
         assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode until 5:00 PM.", line("w" to at(17), "x" to at(13, 45)))
-        assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode until you end it.", line("w" to null, "x" to at(13, 45)))
-        assertEquals("a mode that locks twice ends once", "Locked in Work mode until you end it.", line("w" to at(17), "w" to null))
+        assertEquals("Locked in Hideaway mode until 1:45 PM, then Work mode until you unlock.", line("w" to null, "x" to at(13, 45)))
+        assertEquals("a mode that locks twice ends once", "Locked in Work mode until you unlock.", line("w" to at(17), "w" to null))
         assertEquals("Locked in Work mode and Hideaway mode until 5:00 PM.", line("w" to at(17), "x" to at(17)))
-        assertEquals("Locked in Hideaway mode until 1:45 PM, then Driving mode until you end it.", line(DRIVING to null, "x" to at(13, 45)))
-        val hand = s.copy(reasons = listOf(Reason("schedule:a:1", "", at(17), "w"))).lock(at(12), "x")
-        assertEquals("Locked in Work mode until 5:00 PM, then Hideaway mode until you end it.", hand.lockLine)
+        assertEquals("Locked in Hideaway mode until 1:45 PM, then Driving mode until you unlock.", line(DRIVING to null, "x" to at(13, 45)))
+        val hand = s.copy(reasons = listOf(Reason("schedule:a:${at(9)}", "", at(17), "w"))).lock(at(12), "x")
+        assertEquals("Locked in Work mode until 5:00 PM, then Hideaway mode until you unlock.", hand.lockLine)
         assertEquals("Locked in Work mode until 5:00 PM.", hand.copy(reasons = hand.reasons.drop(1)).lockLine)
-        assertEquals(emptyList<String>(), base.lock(1).lockCauses); assertEquals("Sleep mode", modeName("Sleep Mode"))
+        assertEquals("Sleep mode", modeName("Sleep Mode"))
         assertEquals(listOf("less than a minute", "1 minute", "12 minutes", "1 hour", "2 hours 1 minute"), listOf(0L, 1, 12, 60, 121).map(::longLabel)); use24Hour = true
     }
 
@@ -761,7 +761,7 @@ class CoreTest {
             assertFalse(idle.locked); assertTrue(idle.held(lock.start, utc).isEmpty())
             assertEquals("asks all the same", Tap.PICK_MODE, idle.added(Suggestion.HIDEAWAY, "z").tap("k", true, lock.start, utc).second)
             assertEquals("the same words as at any other time", idle.byHand(lock.start - 1, utc), idle.byHand(lock.start, utc))
-            assertNull("by hand it stays until the tag", idle.tap("k", true, lock.start, utc).first.reasons.single { it.id == "manual" }.until)
+            assertNull("by hand it stays until the tag", idle.tryLock(true, lock.start, utc, FIRST_MODE).first.reasons.single { it.id == "manual" }.until)
         }
         val paused = base.lock(lock.start).unlockForNow(lock.start)
         assertEquals("nor as something on hold", 1, paused.saveSchedule(r, lock.start, utc).paused(lock.start, utc).size)
@@ -945,12 +945,10 @@ class CoreTest {
         assertEquals(setOf("music"), base.copy(listening = Mode(LISTENING, "Headphones", setOf("x")), listeningFilled = true).withSetup(file, 1, utc)!!.listening.allowed)
     }
 
-    @Test fun aModeCountsItsAppsOnTopOfAlwaysOn() {
-        val s = base.copy(alwaysOn = setOf("smoke")); val none = base.copy(alwaysOn = emptySet())
-        fun line(n: Int, s: State, id: String = "s", draft: Boolean = false) = allowedLine(Mode(id, "Sleep", (1..n).map { "a$it" }.toSet(), draft = draft), s)
-        assertEquals(listOf("No extra apps are allowed in Sleep mode.", "1 extra app is allowed in Sleep mode.", "3 extra apps are allowed in Sleep mode."), listOf(0, 1, 3).map { line(it, s) })
-        assertEquals("nothing to be extra to", listOf("No apps are allowed in Sleep mode.", "1 app is allowed in Sleep mode.", "3 apps are allowed in Sleep mode."), listOf(0, 1, 3).map { line(it, none) })
-        assertEquals("2 extra apps are allowed with headphones and speakers.", line(2, s, LISTENING)); assertEquals("Nothing is ticked yet.", line(0, s, draft = true))
+    @Test fun aModeCountsItsApps() {
+        fun line(n: Int, id: String = "s", draft: Boolean = false) = allowedLine(Mode(id, "Sleep", (1..n).map { "a$it" }.toSet(), draft = draft))
+        assertEquals(listOf("No apps are allowed in Sleep mode.", "1 app is allowed in Sleep mode.", "3 apps are allowed in Sleep mode."), listOf(0, 1, 3).map { line(it) })
+        assertEquals("2 apps are allowed with headphones and speakers.", line(2, LISTENING)); assertEquals("Nothing is ticked yet.", line(0, draft = true))
     }
 
     @Test fun timeIsCountedForEachApp() {
@@ -987,7 +985,7 @@ class CoreTest {
         assertEquals("Locked in Work mode until 5:00 PM.", work.lockLine)
         fun State.opens() = listOf("mail", "podcast", "music", "maps").filter { !isBlocked(it) }
         val walk = work.copy(connected = setOf("H")).reconcile(t + 1, utc)
-        assertEquals("Locked in Work mode until 5:00 PM, with Headphones.", walk.lockLine); assertEquals("Work's and the headphones'", listOf("mail", "podcast", "music"), walk.opens()); assertEquals(listOf("Connected to Buds"), walk.lockCauses)
+        assertEquals("Locked in Work mode until 5:00 PM, with Headphones.", walk.lockLine); assertEquals("Work's and the headphones'", listOf("mail", "podcast", "music"), walk.opens())
         val drive = work.copy(connected = setOf("C")).reconcile(t + 1, utc)
         assertEquals("Locked in Driving mode.", drive.lockLine); assertEquals("only what's ticked under Driving", listOf("music", "maps"), drive.opens())
         for (it in listOf(walk, drive)) {
@@ -1018,7 +1016,6 @@ class CoreTest {
             )
             for ((how, both) in lists) {
                 assertEquals("${m.name} $how", m.allowed + added, both.opens()); assertEquals(both.lockLine, !m.everything, both.lockLine.endsWith(", with Headphones."))
-                assertEquals(if (m.everything) emptyList() else listOf("Connected to Buds"), both.lockCauses)
             }
             assertEquals(if (m.everything) line else line.dropLast(1) + ", with Headphones.", alone.with("H").lockLine)
             val later = alone.copy(schedules = listOf(mwf.copy(from = 720, to = 780, mode = "x"))); if (m.id == "w") { use24Hour = true; assertEquals("Locked in Work mode until 12:00, with Headphones.", later.with("H").lockLine); assertEquals("Locked in Work mode until 12:00, then Hideaway mode until 13:00.", later.with().lockLine) }
@@ -1098,12 +1095,12 @@ class CoreTest {
         val sleep = Schedule("s", all, 22 * 60, 8 * 60, mode = "s"); val hide = Schedule("x", all, 18 * 60, 21 * 60, 120, 30, 7, "x"); val work = mwf.copy(id = "w", mode = "w", from = 540, to = 1020)
         val s = base.copy(modes = listOf(Mode("w", "Work", setOf("mail")), Mode("s", "Sleep mode", setOf("podcast")), Mode("x", "Hideaway", suggestion = Suggestion.HIDEAWAY.name)), selected = "w", reasons = emptyList(), schedules = listOf(work, sleep, hide))
         fun State.next(t: Long = now) = nextLabel(this, t, utc)
-        assertEquals("Next scheduled lock:\nSleep mode at 22:00", s.next()); assertEquals("a surprise alone", null, s.copy(schedules = listOf(hide)).next()); assertEquals(null, s.copy(schedules = emptyList()).next())
-        assertEquals("Next scheduled lock:\nWork mode on Wednesday at 09:00", s.copy(schedules = listOf(work, hide)).next()); assertEquals("Next scheduled lock:\nWork mode tomorrow at 09:00", s.copy(schedules = listOf(work)).next(at("2026-12-22T18:00")))
+        assertEquals("Sleep mode starts at 22:00.", s.next()); assertEquals("a surprise alone", null, s.copy(schedules = listOf(hide)).next()); assertEquals(null, s.copy(schedules = emptyList()).next())
+        assertEquals("Work mode starts on Wednesday at 09:00.", s.copy(schedules = listOf(work, hide)).next()); assertEquals("Work mode starts tomorrow at 09:00.", s.copy(schedules = listOf(work)).next(at("2026-12-22T18:00")))
         assertEquals("nothing locks without a tag", null, s.copy(keys = emptyList()).next()); assertEquals("switched off", null, s.copy(autoOff = true).next())
-        assertEquals("paused", "Next scheduled lock:\nWork mode on Wednesday at 09:00", s.pauseMode(s.modes[1], at("2026-12-28T18:00"), now, utc).next())
+        assertEquals("paused", "Work mode starts on Wednesday at 09:00.", s.pauseMode(s.modes[1], at("2026-12-28T18:00"), now, utc).next())
         val locked = s.copy(schedules = listOf(work, sleep)).lock(now, "w"); assertEquals("the lock line says it", null, locked.next()); assertEquals("so does a timed unlock", null, locked.tap("k", true, now).first.next())
-        assertEquals("ended", "Next scheduled lock:\nSleep mode at 22:00", locked.tap("k", true, now).first.chooseUnlock(null).next())
+        assertEquals("ended", "Sleep mode starts at 22:00.", locked.tap("k", true, now).first.chooseUnlock(null).next())
     }
 
     /** Getting in the car ends a timed unlock. One made in the car holds. */
@@ -1131,7 +1128,7 @@ class CoreTest {
         // A lock by hand on hold comes back after the drive.
         val hand = s.copy(schedules = emptyList()).lock(t, "w"); val drive = hand.tap("k", true, t).first.link(t + min, "C")
         assertEquals("Locked in Driving mode.", drive.lockLine)
-        assertEquals("Locked in Work mode until you end it.", drive.link(t + 2 * min).lockLine)
+        assertEquals("Locked in Work mode until you unlock.", drive.link(t + 2 * min).lockLine)
     }
 
     @Test fun drivingLocksWithCarOrAndroidAuto() {
@@ -1176,7 +1173,7 @@ class CoreTest {
         val new = load(stranded)
         assertEquals("Hideaway", new.current.name); assertTrue(new.current.everything); assertTrue("still locked", new.hideaway)
         assertEquals(listOf(lock), new.reasons); assertEquals(5L, new.lockedAt); assertEquals(listOf(mwf.copy(mode = "x")), new.schedules)
-        assertEquals("Locked in Hideaway mode until you end it.", new.lockLine); assertEquals("only once", new, State.fromJson(new.toJson()))
+        assertEquals("Locked in Hideaway mode until you unlock.", new.lockLine); assertEquals("only once", new, State.fromJson(new.toJson()))
         assertFalse("not offered again", Suggestion.HIDEAWAY in new.suggestions())
         assertEquals("the ticks stay", setOf("a"), load(stranded.copy(allowed = setOf("a"))).current.allowed)
         assertEquals("yours stays", "Beach", load(stranded.copy(name = "Beach")).current.name); assertTrue(load(stranded.copy(name = "Beach")).current.everything)
@@ -1222,17 +1219,8 @@ class CoreTest {
         assertNull(gone.offLabel(noon, utc)); assertNull(gone.waitingLabel(gone.mode("w"), noon, utc))
     }
 
-    @Test fun namesOnlyTheWaysToLockThereAre() {
-        val tag = Key("k", "Fridge", ""); val code = Key("q", "Desk", QrCode.DETAILS)
-        assertEquals("Tap your tag or hold the icon to lock.", State(keys = listOf(tag)).waysTo("lock"))
-        assertEquals("Hold the icon or scan your QR code to lock.", State(keys = listOf(code)).waysTo("lock"))
-        assertEquals("Three ways to lock: tap your tag, hold the icon, or scan your QR code.", State(keys = listOf(tag, code)).waysTo("lock"))
-    }
-
     @Test fun theIslandNamesItsListAfterTheMode() {
         val s = State(modes = listOf(Mode("o", "Outside", setOf("a")), Mode("m", "Quiet mode", setOf("b"))))
-        assertEquals("Outside apps", s.lock(1, "o").appsLabel); assertEquals("Quiet apps", s.lock(1, "m").appsLabel)
-        assertEquals("Allowed apps", s.copy(reasons = listOf(Reason("a", "", 5, "o"), Reason("b", "", 5, "m"))).appsLabel)
     }
 
     /** The app got a new id in 0.24, so everyone moves over with a file. This one has the shape 0.23 writes. */

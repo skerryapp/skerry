@@ -18,10 +18,9 @@ class FirstTagTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         fun wait() = shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         fun back() { a.onBackPressedDispatcher.onBackPressed(); wait() }
-        a.findTag(); wait(); assertEquals(Screen.FIND_TAG, a.screen); back(); assertEquals(Screen.HOME, a.screen)
-        a.startPairing(); wait(); a.findTag(); wait(); back(); assertEquals(Screen.PAIR, a.screen)
+        a.startPairing(); wait(); assertEquals(Screen.PAIR, a.screen)
         back(); assertEquals("the setup", Screen.HOME, a.screen)
-        a.findTag(); wait(); a.makeCode(); wait(); back(); assertEquals("the setup", Screen.HOME, a.screen)
+        a.makeCode(); wait(); back(); assertEquals("the setup", Screen.HOME, a.screen)
         Repo.guide(false); a.startPairing(); wait(); back(); assertEquals(Screen.KEYS, a.screen)
     }
 }

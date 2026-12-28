@@ -1,16 +1,24 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 34
+const val NEWS_FOR = 39
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "New: Daytime, for the hours you're up. Add it under Modes, and tick the apps you need, such as maps and messages.",
+        "Phone and Camera always work now. They're on your home screen with the apps you ticked for that mode, and the rest is under \"Always On\".",
+        "Sleep can turn on Do Not Disturb and a dark screen${if (Gray.possible) ", and black and white moved there from $EXTRAS" else ""}.",
+        "\"$LOCK_NOW\" on the Lock tab, and a tab for Settings.",
+        "Something wrong? \"$REPORT\", in the Help tab.",
+        "${Ideas.ALL.size} ideas in \"$PAUSE\", and blocking starts again by itself if ${BuildConfig.APP_NAME} ever stops.",
+    ),
+    34 to listOf(
         "Your printed QR code has a new look. Codes you already printed keep working.",
         "Camera on the island opens the camera, and no longer the last photo you looked at.",
         "When a surprise lock comes, the island says so.",
-        "$PAUSE, under $EXTRAS, now comes with ${Ideas.ALL.size} ideas for something else to do. Your own come first.",
-        "Moving to a new phone and saving your app list are now on one page in More Settings: \"$FILES\".",
+        "$PAUSE, under $EXTRAS, now comes with 100 ideas for something else to do. Your own come first.",
+        "Moving to a new phone and saving your app list are now on one page in the Settings tab: \"$FILES\".",
     ),
     33 to listOf(
         "No printer? A QR code now also works from a computer screen. Under Tags, tap \"Print a QR code\", then \"Send to a computer\".",
@@ -20,7 +28,7 @@ val NEWS = mapOf(
     32 to listOf(
         "${BuildConfig.APP_NAME} is simpler now. Everything you set up works as before, and nothing is gone.",
         "Driving and $LISTEN moved from the Lock tab to Modes.",
-        "Labs is now called $EXTRAS. The backup blocker is \"$STAY_ON\", and the Quick Settings button is \"$LOCK_BUTTON\". All are in More Settings.",
+        "Labs is now called $EXTRAS. The backup blocker is \"$STAY_ON\", and the Quick Settings button is \"$LOCK_BUTTON\". All are in the Settings tab.",
         "Activity starts with today in one sentence, and Help with three pictures and what people ask most.",
         "The setup has five steps, and shows what to tap to turn on app blocking.",
     ),
@@ -29,7 +37,7 @@ val NEWS = mapOf(
         "Activity shows how long you spent in each mode, day by day, and when. It counts from today.",
         "The Island home screen keeps your camera next to Phone, if it's in Always On or allowed in the mode that's on.",
         "New under $EXTRAS: $LIMITS. Pick an app and its time for each day. When that's used up, it stays closed until midnight.",
-        "More Settings has a new order: your tags come first, and $EXTRAS is at the bottom.",
+        "Settings has a new order: your tags come first, and $EXTRAS is at the bottom.",
         "Always On also suggests your notes app, for writing something down during a lock. Nothing is ticked for you.",
     ),
     30 to listOf(
@@ -45,22 +53,22 @@ val NEWS = mapOf(
     ),
     28 to listOf(
         "Before app blocking is switched on, ${BuildConfig.APP_NAME} now says exactly what it sees and does, and asks if you agree. If yours is already on, nothing changes.",
-        "The setup now starts with the apps that must always work, and explains tags and printed codes with pictures. To see it, or show it to someone: \"Setup, step by step\", in More Settings.",
+        "The setup now starts with the apps that must always work, and explains tags and printed codes with pictures. To see it, or show it to someone: \"Setup, step by step\", in the Settings tab.",
         "The lock screens say that calls, alarms and your Always On apps still work, and a lock by hand says it lasts \"until you end it\".",
         "There's a privacy policy at the bottom of the Help tab.",
         "${BuildConfig.APP_NAME} also works on phones without NFC, with a printed QR code.",
         "If the backup blocker has to take over, a short message on the screen says so.",
-    ) + if (BuildConfig.PLAY) listOf("Whether ${BuildConfig.APP_NAME} can be uninstalled during a lock is now your choice: see \"$PROTECTION\" in More Settings. If you had it on, it stays on.") else emptyList(),
+    ) + if (BuildConfig.PLAY) listOf("Whether ${BuildConfig.APP_NAME} can be uninstalled during a lock is now your choice: see \"$PROTECTION\" in the Settings tab. If you had it on, it stays on.") else emptyList(),
     27 to listOf(
         "If it's time for a mode but it isn't locking, the Lock tab and the mode say why, such as \"Ended early\" or \"Paused\". You can start it again from the mode's page.",
-        "The three ways to lock are together on the Lock tab: your tag, the icon and your QR code. Making a QR code moved from Labs to Tags, in More Settings.",
+        "The three ways to lock are together on the Lock tab: your tag, the icon and your QR code. Making a QR code moved from Labs to Tags, in the Settings tab.",
         "Many apps allowed? The Island home screen now has one line for the mode's apps, such as \"Outside apps\", and one for Always On.",
         "${BuildConfig.APP_NAME}'s code is public, and free software. See Licenses, at the bottom of the Help tab.",
     ),
     26 to listOf(
         "Printed QR codes, in Labs: give yours a name first. It then stays under Tags, so you can finish it later, or print it again if you lose the paper.",
         "Emergency unlock moved to the bottom of the Help tab and has its own page. It works the same.",
-        "More Settings is sorted into groups, and \"Headphones and speakers\" on the Lock tab is now called \"$LISTEN\".",
+        "Settings is sorted into groups, and \"Headphones and speakers\" on the Lock tab is now called \"$LISTEN\".",
         "In Labs, \"Pause before an app\" is now called \"$PAUSE\", because that's when it works.",
         "Black and white during a lock is no longer offered on Samsung phones, because they stay in color. If it was on, it's off now.",
     ),
@@ -72,7 +80,7 @@ val NEWS = mapOf(
     ),
     24 to listOf(
         "Plan an outing: open Outside under Modes and pick a day, a start and an end. Your phone then locks in Outside by itself, just that once.",
-        "New in More Settings: Labs, for optional extras. All of them are off until you turn them on.",
+        "New in the Settings tab: Labs, for optional extras. All of them are off until you turn them on.",
         "Labs: a quiet pause of ${PauseActivity.MOMENT} seconds before the apps you choose, while your phone is unlocked. It can show ideas from your own list of things to do.",
         "Labs: your whole phone in black and white during a lock. For Android 15 and later, and not every phone goes along, so there's a button to try it.",
         "Your phone says \"mode\" after every mode's name, and names start with a capital, so it's always clear what is meant.",
@@ -101,7 +109,7 @@ val NEWS = mapOf(
         "Where you choose apps, it's clearer which are allowed in that mode and which are in Always On.",
     ),
     20 to listOf(
-        "New in More Settings: \"Save app list\". It makes a file that shows how your apps are sorted, where they're suggested and what you ticked. It goes nowhere unless you send it.",
+        "New in the Settings tab: \"Save app list\". It makes a file that shows how your apps are sorted, where they're suggested and what you ticked. It goes nowhere unless you send it.",
         "Activity says more clearly how long you used the apps you allow during your locks.",
     ),
     19 to listOf(

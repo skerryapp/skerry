@@ -19,7 +19,7 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class HoldToLockTest {
-    @Test fun holdingTheLockIconLocksWithoutTheKey() {
+    @Test fun theIconIsOnlyAPicture() {
         Repo.welcomed = true
         Repo.update { State(keys = listOf(Key("k", "Key 1", "")), modes = listOf(Mode(FIRST_MODE, "Everyday", allowed = setOf("before")))) }
         val app = RuntimeEnvironment.getApplication()
@@ -39,9 +39,7 @@ class HoldToLockTest {
             main.idleFor(Duration.ofMillis(500))
         }
         main.idleFor(Duration.ofSeconds(1))
-        touch(80); assertFalse("a quick touch only shows the hint", Repo.state.value.locked)
-        assertNotNull(a.message)
-        touch(1000); assertTrue(Repo.state.value.locked)
-        touch(1000); assertTrue("holding never unlocks", Repo.state.value.locked)
+        touch(80); touch(1000); assertFalse("only a picture now", Repo.state.value.locked || a.pickMode)
+        Repo.lockNow(FIRST_MODE); touch(1000); assertTrue("and never a way to unlock", Repo.state.value.locked)
     }
 }

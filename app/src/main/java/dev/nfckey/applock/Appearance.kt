@@ -3,6 +3,7 @@ package dev.nfckey.applock
 import android.app.UiModeManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,11 +18,9 @@ enum class Look(val label: String, val mode: Int) {
 
 @Composable
 fun AppearanceRow() {
-    val state by Repo.state.collectAsState()
-    val sleep = state.asleep(SteadyClock.now(), Repo.zone())
     var look by remember { mutableStateOf(Repo.look) }
     var open by remember { mutableStateOf(false) }
-    Row2("Appearance", look.label, if (sleep == null) "Light or dark colors" else "Dark in ${sleep.spoken}") { open = true }
+    Row2("Appearance", look.label, "Light or dark colors") { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Appearance") },
@@ -29,7 +28,7 @@ fun AppearanceRow() {
             Column {
                 Look.entries.forEach { l ->
                     Row(
-                        Modifier.fillMaxWidth().selectable(look == l, role = Role.RadioButton) { look = l; Repo.look = l; open = false }.padding(vertical = 12.dp),
+                        Modifier.fillMaxWidth().selectable(look == l, role = Role.RadioButton) { look = l; Repo.look = l }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(look == l, null)
@@ -38,6 +37,6 @@ fun AppearanceRow() {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
     )
 }

@@ -78,11 +78,13 @@ data class Mode(
 }
 
 /** One thing keeping the phone locked, and the mode it locks with. [until] is when it ends by itself, if it does. */
-data class Reason(val id: String, val label: String, val until: Long? = null, val mode: String = FIRST_MODE) {
+data class Reason(val id: String, val label: String, val until: Long? = null, val mode: String = FIRST_MODE, /** The end you chose for a lock by hand. For one that lies underneath the others, when the next of them comes in between. */ val chosen: Long? = null) {
     /** Lasts as long as a car or another device is connected. */
     val connected get() = id.startsWith("car:")
     /** Lasts until a tag ends it or the next mode with set times begins: see [State.handOver]. */
     val byHand get() = id == MANUAL && label == BY_HAND
+    /** From a [Schedule.always]. */
+    val always get() = label == SCHEDULED && until == null
 }
 
 /** A timed unlock. When it ends, [manual] comes back, and so do the schedules and cars in [ids] if still going. */
@@ -92,12 +94,17 @@ data class Pause(val until: Long, val manual: Reason?, val ids: Set<String>)
 private val FIRST = Mode(FIRST_MODE, "", draft = true)
 
 private const val MANUAL = "manual"
-private const val SURPRISE = "Surprise lock"
+const val SURPRISE = "Surprise lock"
 private const val SCHEDULED = "Scheduled lock"
 private const val OUTING = "Planned outing"
 private const val BY_HAND = "Locked by you"
 private const val DAY = 24 * 3_600_000L
-private const val NO_END = " until you end it"
+/** Places in [State.lockedWith] for a lock without an end, and for what goes on after all others. */
+private const val OPEN = Long.MAX_VALUE - 1
+private const val LAST = Long.MAX_VALUE
+private const val NO_END = " until you unlock"
+/** Longer than this, a time alone could be taken for today's. */
+private const val LONG = 16 * 3_600_000L
 
 /** Names start with a capital, however they were typed, so that they stand out in a sentence. */
 fun capital(name: String) = name.replaceFirstChar { it.titlecaseChar() }
@@ -149,8 +156,11 @@ data class State(
     val pauseApps: Set<String> = emptySet(),
     /** Your own ideas for something else to do, shown one at a time during that moment, together with [Ideas]. */
     val toDo: List<String> = emptyList(),
-    /** Labs: no colors on the whole phone during a lock. See [Gray]. */
+    /** No colors on the whole phone during Sleep. See [Gray]. */
     val gray: Boolean = false,
+    /** Do Not Disturb while Sleep is on, and who can still call then. See [Night]. */
+    val night: Boolean = false,
+    val nightCalls: Callers = Callers.FAVORITES,
     /** Labs: how long some apps may be open each day, sorted by app. */
     val limits: List<Limit> = emptyList(),
     /** Until when a key gave an app more time than its limit. */
@@ -225,7 +235,7 @@ data class State(
         .run { val of = devices(mode).map { it.address }; copy(cars = cars.map { if (it.address in of) it.copy(offUntil = until) else it }) }
 
     /** Saved ones that lock during the hours of [s], so it can't be saved like this. */
-    fun clashes(s: Schedule) = schedules.filter { it.id != s.id && it.overlaps(s) }
+    fun clashes(s: Schedule) = schedules.filter { it.id != s.id && isBase(it) == isBase(s) && it.overlaps(s) }
 
     /** With the first key, schedules in the middle of their hours start the way they do in [saveSchedule]. */
     fun addKey(key: Key, now: Long, zone: ZoneId) = copy(keys = keys + key).let { if (keys.isEmpty()) it.holdSchedules(now, zone) else it }
@@ -246,8 +256,11 @@ data class State(
 
     fun editMode(id: String, change: (Mode) -> Mode) = if (id == DRIVING) copy(driving = change(driving)) else if (id == LISTENING) copy(listening = change(listening)) else copy(modes = modes.map { if (it.id == id) change(it) else it })
 
-    fun setAlwaysOn(pkg: String, on: Boolean) = if (!on) copy(alwaysOn = alwaysOn - pkg)
-        else copy(alwaysOn = alwaysOn + pkg, pauseApps = pauseApps - pkg, modes = modes.map { it.without(pkg) }, driving = driving.without(pkg), listening = listening.without(pkg))
+    /** A mode can have it ticked as well: then it's on the home screen itself during that mode, and not under "Always On". */
+    fun setAlwaysOn(pkg: String, on: Boolean) = if (!on) copy(alwaysOn = alwaysOn - pkg) else copy(alwaysOn = alwaysOn + pkg, pauseApps = pauseApps - pkg)
+
+    /** Takes [pkg] out of every list: it's allowed anyway. */
+    fun unlisted(pkg: String) = copy(alwaysOn = alwaysOn - pkg, modes = modes.map { it.without(pkg) }, driving = driving.without(pkg), listening = listening.without(pkg))
 
     /** Done setting up: from now on it can lock. Hours that began in the meantime wait, as in [saveSchedule]. */
     fun saveMode(id: String, now: Long, zone: ZoneId) = times(mode(id)).fold(this) { s, it -> s.saveSchedule(it, now, zone) }.editMode(id) { it.copy(draft = false) }
@@ -270,8 +283,18 @@ data class State(
     /** Headphones and other devices, but not the car. */
     private val devices get() = reasons.filter { it.connected && it.id != DRIVING_REASON }
 
-    /** What the phone is locked in. In the car that's driving alone, and on a planned outing that's the outing alone. Devices only count when nothing else locks it: otherwise they add to this, see [adding]. */
-    private val main get() = reasons.filter { it.id == DRIVING_REASON }.ifEmpty { outing(reasons) }.ifEmpty { reasons - devices.toSet() }.ifEmpty { devices }
+    /** What the phone is locked in. In the car that's driving alone, and on a plan for one day that's the plan alone. Devices only count when nothing else locks it: otherwise they add to this, see [adding]. */
+    private val main get() = reasons.filter { it.id == DRIVING_REASON }.ifEmpty { outing(reasons) }.ifEmpty { giveWay(reasons - devices.toSet()) }.ifEmpty { devices }
+
+    /**
+     * Daytime at set times, or any mode around the clock, lies underneath the others: it steps aside during their hours and
+     * comes back afterwards. That way your phone can be simple the whole day, with Work and Sleep in between.
+     */
+    private fun isBase(r: Reason) = r.label == SCHEDULED && (r.always || mode(r.mode).isSimple)
+    private fun isBase(s: Schedule) = s.always || s.once == null && !s.random && mode(s.mode).isSimple
+
+    /** Not for a surprise lock: that could open more apps. */
+    private fun giveWay(all: List<Reason>) = if (all.any { !isBase(it) && it.label != SURPRISE }) all.filter { !isBase(it) } else all
 
     private fun outing(of: List<Reason>) = of.filter { it.label == OUTING }
 
@@ -279,7 +302,7 @@ data class State(
     private val adding get() = if (hideaway || isDriving) emptyList() else devices
 
     /** In the car the colors come back: a map needs them. */
-    val grayNow get() = gray && locked && !isDriving
+    val grayNow get() = gray && !isDriving && main.any { mode(it.mode).isSleep }
 
     val isDriving get() = reasons.any { it.id == DRIVING_REASON }
 
@@ -314,8 +337,8 @@ data class State(
     fun emergencyLeft(month: String) =
         if (month == emergencyMonth) (EMERGENCY_PER_MONTH - emergencyUsed).coerceAtLeast(0) else EMERGENCY_PER_MONTH
 
-    /** Stays until a key ends it or a mode's own times begin: [reconcile] works out when. Up to 0.11 it could have a set time, so one like that may still be running. */
-    fun lock(now: Long, mode: String = selected) = copy(reasons = listOf(Reason(MANUAL, BY_HAND, null, mode(mode).id)) + reasons, lockedAt = now, selected = mode)
+    /** Stays until [until], until a key ends it or until a mode's own times begin: [reconcile] works out which comes first. */
+    fun lock(now: Long, mode: String = selected, until: Long? = null) = copy(reasons = listOf(Reason(MANUAL, BY_HAND, until, mode(mode).id, until)) + reasons, lockedAt = now, selected = mode)
 
     fun unlock() = copy(reasons = emptyList(), lockedAt = 0, waitUntil = 0, dismissed = dismissed + reasons.map { it.id } - MANUAL, ended = ended + reasons.map { it.id } - MANUAL)
 
@@ -328,7 +351,7 @@ data class State(
     fun chooseUnlock(minutes: Int?) =
         if (minutes == null) copy(pause = null, ended = ended + pause?.ids.orEmpty()) else copy(pause = pause?.let { it.copy(until = it.until + (minutes - DEFAULT_UNLOCK) * 60_000L) })
 
-    private fun resume(now: Long) = pause?.let { p ->
+    fun resume(now: Long) = pause?.let { p ->
         copy(pause = null, dismissed = dismissed - p.ids, ended = ended - p.ids, reasons = listOfNotNull(p.manual?.takeIf { it.until == null || it.until > now }))
     } ?: this
 
@@ -339,13 +362,16 @@ data class State(
      * A lock by hand fills the time until the next mode with set times begins, which then takes over with its own apps
      * and its own end. Worked out again at every change, so that it never ends for times that are gone.
      */
-    private fun handOver(r: Reason, now: Long, zone: ZoneId) = if (r.byHand && (r.until == null || r.until > now)) r.copy(until = nextFixed(now, zone)?.second) else r
+    private fun handOver(r: Reason, now: Long, zone: ZoneId) = if (r.byHand && (r.until == null || r.until > now)) r.copy(until = listOfNotNull(r.chosen, nextTimed(now, zone)?.second).minOrNull()) else r
 
     /** What takes over from a lock by hand, and until when. */
-    private fun after(r: Reason): Pair<Mode, Long>? {
-        val at = r.until?.takeIf { r.byHand } ?: return null
+    private fun after(r: Reason) = r.until?.takeIf { r.byHand }?.let(::at)
+
+    /** The mode with set times at that moment, and its end, if it has one. */
+    private fun at(at: Long): Pair<Mode, Long?>? {
         val place = runCatching { ZoneId.of(zone) }.getOrDefault(ZoneId.systemDefault())
-        return automatic.filter { !it.random && it.on(at) }.outingsFirst().firstNotNullOfOrNull { s -> s.blockAt(at, place)?.let { mode(s.mode) to it.end } }
+        return automatic.filter { !it.random && due(it, at, place).let { id -> id != null && id !in dismissed } }.sortedBy { if (it.once != null) 0 else if (isBase(it)) 2 else 1 }
+            .firstNotNullOfOrNull { s -> s.blockAt(at, place)?.let { mode(s.mode) to if (s.always) null else if (isBase(s)) minOf(it.end, nextTimed(at, place)?.second ?: it.end) else it.end } }
     }
 
     /** The same locks, each lasting as long as the phone stays locked, so with what takes over from a lock by hand. */
@@ -359,11 +385,17 @@ data class State(
     fun held(now: Long, zone: ZoneId) = if (active || autoOff) emptyList() else schedules.filter { !it.random && due(it, now, zone) in dismissed }
 
     /** Those of [held] that have something to block. On an outing, that's the outing alone. */
-    fun ready(now: Long, zone: ZoneId) = held(now, zone).filter { it in automatic }.let { all -> all.filter { it.once != null }.ifEmpty { all } }
+    fun ready(now: Long, zone: ZoneId) = held(now, zone).filter { it in automatic }.let { all -> all.filter { it.once != null }.ifEmpty { all.filter { !isBase(it) } }.ifEmpty { all } }
+
+    /** The same with what lies underneath, so that it's back once they're over. */
+    private fun allReady(now: Long, zone: ZoneId) = ready(now, zone).let { on -> if (on.any { it.once != null }) on else (on + held(now, zone).filter { it in automatic && isBase(it) }).distinct() }
+
+    /** Until when going back to the schedule locks the phone, or null if that has no end. */
+    fun readyUntil(now: Long, zone: ZoneId) = allReady(now, zone).let { on -> if (on.any { it.always }) null else on.maxOfOrNull { blockAt(it, now, zone)!!.end } }
 
     /** What locking by hand would use, and until when: the schedules whose hours it is, or else one of the [usable] modes. */
     fun byHand(now: Long, zone: ZoneId): Pair<List<Mode>, Long?> = ready(now, zone).let { on ->
-        val waiting = if (asksAgain(now, zone)) emptyList() else paused(now, zone).let { all -> outing(all).ifEmpty { all } }
+        val waiting = if (asksAgain(now, zone)) emptyList() else paused(now, zone).let { all -> outing(all).ifEmpty { giveWay(all) } }
         if (waiting.isNotEmpty()) waiting.map { mode(it.mode) }.distinct() to waiting.map { it.until }.let { ends -> if (null in ends) null else ends.filterNotNull().max() }
         else if (on.isEmpty()) usable to null else on.map { mode(it.mode) }.distinct() to on.maxOf { blockAt(it, now, zone)!!.end }
     }
@@ -381,7 +413,7 @@ data class State(
     }
 
     /** Starts them after all, so that they end when the schedule does. */
-    fun startReady(now: Long, zone: ZoneId) = start(ready(now, zone), now, zone)
+    fun startReady(now: Long, zone: ZoneId) = start(allReady(now, zone), now, zone)
     fun start(which: List<Schedule>, now: Long, zone: ZoneId) = copy(dismissed = dismissed - which.mapNotNull { due(it, now, zone) }.toSet()).reconcile(now, zone)
 
     /** The one of [held] that belongs to [mode]: why it isn't locking, although it's time for it. */
@@ -392,7 +424,7 @@ data class State(
     fun pausedUntil(mode: Mode, now: Long) = (times(mode).map { it.offUntil } + devices(mode).map { it.offUntil }).distinct().singleOrNull()?.takeIf { it > now }
 
     /** The same, but with time left to change things first. */
-    fun startSoon(now: Long, zone: ZoneId) = ready(now, zone).mapNotNull { due(it, now, zone) }.toSet().let { ids ->
+    fun startSoon(now: Long, zone: ZoneId) = allReady(now, zone).mapNotNull { due(it, now, zone) }.toSet().let { ids ->
         if (ids.isEmpty()) this else copy(pause = Pause(now + DEFAULT_UNLOCK * 60_000L, null, ids))
     }
 
@@ -400,9 +432,14 @@ data class State(
     fun deviceModes(now: Long) = if (keys.isEmpty() || autoOff) emptyList() else otherCars.filter { it.on(now) }.map { mode(it.mode) }.filter { it.filled }
 
     /** The next lock at a set time, and the mode it uses. Surprise ones are never given away. */
-    fun nextFixed(now: Long, zone: ZoneId, of: Mode? = null): Pair<Mode, Long>? {
+    fun nextFixed(now: Long, zone: ZoneId, of: Mode? = null) = nextOf(now, zone) { of == null || mode(it.mode).id == of.id }
+
+    /** The same without what lies underneath, as that waits for the others. */
+    fun nextTimed(now: Long, zone: ZoneId) = nextOf(now, zone) { !isBase(it) }
+
+    private fun nextOf(now: Long, zone: ZoneId, which: (Schedule) -> Boolean): Pair<Mode, Long>? {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return automatic.filter { !it.random && (of == null || mode(it.mode).id == of.id) }.outingsFirst().flatMap { s ->
+        return automatic.filter { !it.random && which(it) }.outingsFirst().flatMap { s ->
             // One switched off can come back in the middle of its hours.
             (s.once?.let(::listOf) ?: (-1L..MAX_DAYS_OFF + 7L).map(today::plusDays)).flatMap { s.blocksOn(it, zone) }.filter { it.end > s.offUntil }
                 .map { maxOf(it.start, s.offUntil) }.filter { it > now }.map { mode(s.mode) to it }
@@ -417,17 +454,26 @@ data class State(
      */
     fun lockedWith(): String = (named + next())
         .groupBy { mode(it.mode).name }
-        .mapValues { (_, r) -> if (r.any { it.connected } && r.none { it.byHand }) 0L else r.maxOf { it.until ?: Long.MAX_VALUE } }
+        .mapValues { (_, r) -> if (r.any { it.connected } && r.none { it.byHand }) 0L else if (r.any { it.always }) (if (r.any { it in main }) 0L else LAST) else if (r.any { it in main && isBase(it) && it.chosen != null }) 0L else r.maxOf { it.until ?: OPEN } }
         .entries.groupBy({ it.value }, { it.key }).toSortedMap()
         .map { (end, names) -> names.joinToString(" and ", transform = ::modeName) + when (end) {
-            0L -> ""
+            0L, LAST -> ""
             // Said in full, or Hideaway locked by hand looks like a surprise lock that forgot its end.
-            Long.MAX_VALUE -> NO_END
-            else -> " until ${if (lockedAt > 0 && end - lockedAt > DAY) dayAndTime(lockedAt, end) else clock(end)}"
-        } }.joinToString(", then ") + (adding.map { mode(it.mode).name } - main.map { mode(it.mode).name }.toSet()).distinct().let { if (it.isEmpty()) "" else ", with " + it.joinToString(" and ") }
+            OPEN -> NO_END
+            else -> " until ${named.find { it.until == end || mode(it.mode).name in names }?.let(::since)?.takeIf { end - it > LONG }?.let { dayAndTime(it, end) } ?: clock(end)}"
+        } }.joinToString(", then ") + comingUp() + (adding.map { mode(it.mode).name } - main.map { mode(it.mode).name }.toSet()).distinct().let { if (it.isEmpty()) "" else ", with " + it.joinToString(" and ") }
+
+    /** What takes over from the mode that lies underneath, instead of its end. */
+    private fun comingUp() = named.takeIf { n -> adding.isEmpty() && n.all { it.mode == n[0].mode } }?.find(::isBase)?.chosen?.let { time -> at(time)?.let { ", then ${it.first.spoken} at ${clock(time)}" } }.orEmpty()
+
+    /** When it began. A schedule's name holds that, as the phone may have been locked before in another mode. */
+    private fun since(r: Reason) = if (r.id.startsWith("schedule:")) r.id.substringAfterLast(':').toLongOrNull() else lockedAt.takeIf { it > 0 }
 
     private val named get() = main.filter { r -> r.label != SCHEDULED || reasons.none { it.label == SURPRISE } || reasons.any { it.label == SURPRISE && it.mode == r.mode } }
         .filter { r -> !r.byHand || r.until == null || reasons.none { it.label == SURPRISE && it.until!! >= r.until } }
+
+    /** Whether a surprise lock changes anything. In the same mode as a longer lock it doesn't, and saying so would only confuse and give it away. */
+    private val surprise get() = main.any { s -> s.label == SURPRISE && main.none { it.label != SURPRISE && it.mode == s.mode && (it.until == null || it.until >= s.until!!) } }
 
     /** The names of the modes the phone says it is locked in right now, for [modeChange]. */
     val lockedIn get() = named.map { mode(it.mode).name }.distinct().sorted()
@@ -436,28 +482,29 @@ data class State(
     fun leftAt(next: State, now: Long) = named.filter { r -> next.named.none { it.id == r.id } }.maxOfOrNull { it.until ?: now }?.coerceAtMost(now) ?: now
 
     /** What comes after an outing or a lock by hand, unless a surprise lock or headphones make the line long enough. During an outing, a surprise lock changes nothing here: that would give it away. */
-    private fun next() = if (isDriving || adding.isNotEmpty()) emptyList() else outing(reasons).maxOfOrNull { it.until!! }?.let { end -> reasons.filter { it.label == SCHEDULED && it.until!! > end } } ?: if (reasons.any { it.label == SURPRISE }) emptyList() else reasons.mapNotNull(::after).map { (mode, end) -> Reason("", "", end, mode.id) }
+    private fun next() = if (isDriving || adding.isNotEmpty()) emptyList() else outing(reasons).maxOfOrNull { it.until!! }?.let { end -> reasons.filter { it.label == SCHEDULED && !isBase(it) && it.until!! > end }.ifEmpty { underneath(end) } } ?: if (surprise) emptyList()
+        else reasons.mapNotNull(::after).map { (mode, end) -> Reason("", SCHEDULED, end, mode.id) }.ifEmpty { if (main.any { it.until == null }) emptyList() else underneath(main.maxOfOrNull { it.until!! } ?: 0) }.ifEmpty(::following)
+
+    /** The mode that starts at the very moment the one that's on ends, so that its end doesn't look like the end of the lock. */
+    private fun following() = main.singleOrNull()?.takeIf { it.label == SCHEDULED && it.until != null && it.chosen == null }?.let { r -> at(r.until!!)?.takeIf { it.first.id != r.mode } }?.let { (mode, end) -> listOf(Reason("", SCHEDULED, end, mode.id)) }.orEmpty()
+
+    /** What comes back once the others are over at [end], and until when. */
+    private fun underneath(end: Long) = reasons.filter { isBase(it) && it !in main }.map { if (it.always) it else it.copy(until = it.chosen ?: it.until) }.filter { (it.until ?: LAST) > end }
 
     /** The same as a sentence of its own. It never says how to unlock, as that would invite it: Help does. */
     val lockLine get() = "Locked in ${lockedWith()}."
 
+    /** The same for under a title that says "Locked", with what comes next on a line of its own. */
+    val lockLines get() = lockedWith().replace(", then ", ",\nthen ") + "."
+
     /** Under [lockLine] on the island: why the phone locked, if you didn't see it coming. It says nothing about the next one. */
     val islandNote get() = listOfNotNull(
-        "A surprise lock.".takeIf { main.any { it.label == SURPRISE } },
+        "A surprise lock.".takeIf { surprise },
         "Enjoy the quiet. Calls still come through.".takeIf { hideaway },
     ).joinToString(" ").ifEmpty { null }
 
-    /** Next to [lockLine], for anyone who worries about being cut off. */
-    val stillWorks get() = if (alwaysOn.isEmpty()) "Phone calls and your alarm clock still work." else "Calls, alarms and Always On apps still work."
-
     /** Whether no app is allowed right now, as in Hideaway. */
     val hideaway get() = main.any { mode(it.mode).everything }
-
-    /** Above the list of allowed apps on the island: "Outside apps". Headphones and overlapping locks have no name that fits. */
-    val appsLabel get() = main.map { mode(it.mode) }.distinct().singleOrNull()?.takeIf { it.id != LISTENING }?.let { "${it.name.replace(SAYS_MODE, "")} apps" } ?: "Allowed apps"
-
-    /** The connected devices that lock the phone or open more apps. */
-    val lockCauses get() = devices.filter { it in main || it in adding }.map { it.label }
 
     /** What would lock the phone the moment this first key is added, from devices set up before it. */
     fun waitingFor(key: Key, now: Long, zone: ZoneId) = if (keys.isEmpty()) addKey(key, now, zone).reconcile(now, zone).reasons else emptyList()
@@ -502,7 +549,7 @@ data class State(
         if (pause != null && now >= pause.until) return resumeNow(now, zone)
         // Without any apps to block, locking by itself would only be a trap.
         val wanted = if (autoOff) emptyList() else automatic.filter { it.on(now) }.mapNotNull { s ->
-            blockAt(s, now, zone)?.let { Reason(s.reasonId(it), if (s.once != null) OUTING else if (s.random) SURPRISE else SCHEDULED, it.end, s.mode) }
+            blockAt(s, now, zone)?.let { Reason(s.reasonId(it), if (s.once != null) OUTING else if (s.random) SURPRISE else SCHEDULED, it.end.takeIf { !s.always }, s.mode, if (isBase(s)) nextTimed(now, zone)?.second?.takeIf { at -> at < if (s.always) now + DAY else it.end } else null) }
         } + otherCars.filter { it.on(now) && it.address in connected && mode(it.mode).filled }.map { Reason("car:${it.address}", "Connected to ${it.name}", null, it.mode) } +
             // One reason for the whole drive: Android Auto joining after the car's Bluetooth must not lock a passenger out again.
             listOfNotNull(Reason(DRIVING_REASON, "Driving", null, DRIVING).takeIf { drivingOn(now) && driving.filled && inCar })
@@ -510,7 +557,7 @@ data class State(
         val still = dismissed intersect (wanted.map { it.id } + schedules.mapNotNull { s -> blockAt(s, now, zone)?.let(s::reasonId) }).toSet()
         // During a timed unlock nothing new locks the phone either; it all applies when the time is up. Only the car ends it: see [connect].
         val due = wanted.filter { it.id !in still }
-        val byHand = reasons.filter { it.id == MANUAL && (it.until == null || it.until > now) && !(it.byHand && due.any { d -> d.label == SCHEDULED || d.label == OUTING }) }
+        val byHand = reasons.filter { it.id == MANUAL && (it.until == null || it.until > now) && !(it.byHand && due.any { d -> d.label == SCHEDULED && !isBase(d) || d.label == OUTING }) }
         val next = if (pause != null) emptyList() else byHand.map { handOver(it, now, zone) } + due
         return copy(reasons = next, dismissed = still, ended = ended intersect still, lockedAt = if (next.isEmpty()) 0 else if (locked) lockedAt else now)
     }
@@ -527,8 +574,8 @@ data class State(
         .put("connected", JSONArray(connected.sorted()))
         .put("schedules", JSONArray(schedules.map { it.toJson() }))
         .put("cars", JSONArray(cars.map { JSONObject().put("address", it.address).put("name", it.name).put("mode", it.mode).put("offUntil", it.offUntil) }))
-        .put("waitUntil", waitUntil).put("autoOff", autoOff).put("known", JSONArray(known.sorted())).put("zone", zone).put("islandHome", islandHome).put("pauseApps", JSONArray(pauseApps.sorted())).put("toDo", JSONArray(toDo)).put("gray", gray)
-        .put("limits", JSONArray(limits.map { JSONObject().put("app", it.app).put("minutes", it.minutes).put("next", it.next ?: -1).put("from", it.from) })).put("extraTime", JSONObject(extraTime)).put("limitsOffUntil", limitsOffUntil).put("alwaysOn", JSONArray(alwaysOn.sorted()))
+        .put("waitUntil", waitUntil).put("autoOff", autoOff).put("night", night).put("nightCalls", nightCalls.name).put("known", JSONArray(known.sorted())).put("zone", zone).put("islandHome", islandHome).put("pauseApps", JSONArray(pauseApps.sorted())).put("toDo", JSONArray(toDo)).put("gray", gray)
+        .put("limits", JSONArray(limits.map { JSONObject().put("app", it.app).put("minutes", it.minutes).put("next", it.next ?: -1).put("from", it.from).put("added", it.added) })).put("extraTime", JSONObject(extraTime)).put("limitsOffUntil", limitsOffUntil).put("alwaysOn", JSONArray(alwaysOn.sorted()))
         .put("emergencyMonth", emergencyMonth).put("emergencyUsed", emergencyUsed)
         .put("keys", JSONArray(keys.map {
             JSONObject().put("id", it.id).put("name", it.name).put("details", it.details)
@@ -538,9 +585,9 @@ data class State(
         private fun json(m: Mode) = JSONObject().put("id", m.id).put("name", m.name).put("allowOnly", m.oldBlocked == null)
             .put("allowed", JSONArray(m.allowed.sorted())).put("suggestion", m.suggestion).put("mostOpen", m.mostOpen).put("draft", m.draft)
             .put("blocked", m.oldBlocked?.let { JSONArray(it.sorted()) })
-        private fun json(r: Reason) = JSONObject().put("id", r.id).put("label", r.label).put("until", r.until ?: 0L).put("mode", r.mode)
+        private fun json(r: Reason) = JSONObject().put("id", r.id).put("label", r.label).put("until", r.until ?: 0L).put("mode", r.mode).put("chosen", r.chosen ?: 0L)
         private fun reason(o: JSONObject) =
-            Reason(o.getString("id"), o.getString("label"), o.getLong("until").takeIf { it != 0L }, o.optString("mode", FIRST_MODE))
+            Reason(o.getString("id"), o.getString("label"), o.getLong("until").takeIf { it != 0L }, o.optString("mode", FIRST_MODE), o.optLong("chosen").takeIf { it != 0L })
 
         private fun <T> JSONObject.list(name: String, read: (JSONArray, Int) -> T) =
             (optJSONArray(name) ?: JSONArray()).let { a -> (0 until a.length()).map { read(a, it) } }
@@ -572,7 +619,7 @@ data class State(
                 // Up to 0.10 a tag was called a key.
                 keys = o.objects("keys") { Key(it.getString("id"), it.getString("name").replace(Regex("^Key (?=\\d+$)"), "Tag "), it.getString("details")) },
                 // 0.2 had a single unnamed list at the top level.
-                modes = o.objects("modes") { mode(it, it.getString("id"), it.getString("name")) }.ifEmpty { listOf(mode(o, FIRST_MODE, "Everyday")) }.dropEveryday().nameHideaway().map { it.copy(name = capital(it.name)) },
+                modes = o.objects("modes") { mode(it, it.getString("id"), it.getString("name")) }.ifEmpty { listOf(mode(o, FIRST_MODE, "Everyday")) }.dropEveryday().nameHideaway().nameDaytime().map { it.copy(name = capital(it.name)) },
                 selected = o.optString("selected", FIRST_MODE),
                 schedules = o.objects("schedules", Schedule::fromJson),
                 cars = o.objects("cars") { Car(it.getString("address"), it.getString("name"), it.optString("mode", FIRST_MODE), it.optLong("offUntil")) },
@@ -587,8 +634,8 @@ data class State(
                 listeningFilled = o.optBoolean("listeningFilled"),
                 // In 0.7 each mode had its own switch, called "calm".
                 islandHome = o.optBoolean("islandHome", o.objects("modes") { it.optBoolean("calm") }.any { it }),
-                pauseApps = o.strings("pauseApps"), toDo = o.optJSONArray("toDo")?.let { a -> List(a.length(), a::getString) }.orEmpty(), gray = o.optBoolean("gray"),
-                limits = o.objects("limits") { Limit(it.getString("app"), it.getInt("minutes"), it.getInt("next").takeIf { n -> n >= 0 }, it.getLong("from")) },
+                pauseApps = o.strings("pauseApps"), toDo = o.optJSONArray("toDo")?.let { a -> List(a.length(), a::getString) }.orEmpty(), gray = o.optBoolean("gray"), night = o.optBoolean("night"), nightCalls = Callers.entries.find { it.name == o.optString("nightCalls") } ?: Callers.FAVORITES,
+                limits = o.objects("limits") { Limit(it.getString("app"), it.getInt("minutes"), it.getInt("next").takeIf { n -> n >= 0 }, it.getLong("from"), it.optLong("added")) },
                 extraTime = o.optJSONObject("extraTime")?.let { e -> e.keys().asSequence().associateWith(e::getLong) }.orEmpty(), limitsOffUntil = o.optLong("limitsOffUntil"),
             ).let { if (o.has("driving")) it else it.buildInDriving() }.let { if (o.has("listening")) it else it.buildInHeadphones() }
         }
@@ -599,6 +646,10 @@ data class State(
             val renamed = old.find { it.name == "Stranded" }.takeIf { none { m -> m.name.equals(Suggestion.HIDEAWAY.title, true) } }
             return map { if (it in old) it.copy(name = if (it == renamed) Suggestion.HIDEAWAY.title else it.name, suggestion = Suggestion.HIDEAWAY.name) else it }
         }
+
+        /** In the first test versions of 0.32 the day had the name of the whole idea. One you named yourself keeps its name. */
+        private fun List<Mode>.nameDaytime() = map { if (it.suggestion == Suggestion.SIMPLE.name && it.name == "Simple Phone" && nameless(Suggestion.SIMPLE.title)) it.copy(name = Suggestion.SIMPLE.title) else it }
+        private fun List<Mode>.nameless(name: String) = none { it.name.equals(name, true) }
 
         /** Up to 0.9 the first mode was called Everyday. It goes if nobody has filled it in. */
         private fun List<Mode>.dropEveryday() = if (singleOrNull()?.let { it.name == "Everyday" && it.draft } == true) listOf(FIRST) else this
@@ -656,6 +707,27 @@ fun modeChange(before: State, after: State, now: Long): String? =
     if (before.lockedIn == after.lockedIn) null else modeLine(after, before.leftAt(after, now))
 fun modeLine(state: State, at: Long) = "$at,${state.lockedIn.joinToString("\t") { it.replace(Regex("\\s"), " ") }}"
 
+/**
+ * One line, "time,what,modes", for every lock, break and early end. It's for the history in [Report], and for a fuller
+ * Activity tab later. Null if nothing happened that is worth a line.
+ */
+fun lockEvent(before: State, after: State, now: Long): String? {
+    val what = when {
+        !before.locked && after.locked -> if (before.pause != null) "Locked again" else "Locked: " + after.reasons.map { it.label }.distinct().joinToString(" + ") { if (it.startsWith("Connected to ")) "Connected device" else it }
+        before.locked && !after.locked -> when {
+            after.pause != null -> "Break"
+            before.emergencyUsed != after.emergencyUsed || before.emergencyMonth != after.emergencyMonth -> "Emergency unlock"
+            before.waitUntil != 0L && after.autoOff -> "Unlocked after the wait"
+            else -> "Lock was over"
+        }
+        before.locked -> return if (before.lockedIn == after.lockedIn) null else "$now,Now in,${after.lockedIn.joinToString("\t")}"
+        before.pause != null && after.pause == null -> if (before.pause.until <= now) "Lock was over during a break" else "Ended early"
+        before.pause != null && after.pause != null && before.pause.until != after.pause.until -> "Break until ${after.pause.until}"
+        else -> return null
+    }
+    return "$now,$what,${(if (after.locked) after else before).lockedIn.joinToString("\t")}"
+}
+
 enum class Tap { LOCKED, UNLOCKED, UNKNOWN_KEY, NO_KEY, NO_APPS, BLOCKER_OFF, PICK_MODE }
 
 /** What tapping a tag does. Unlocking is never refused for a paired key, so nobody gets stuck. */
@@ -665,8 +737,8 @@ fun State.tap(keyId: String?, blockerOn: Boolean, now: Long, zone: ZoneId = Zone
     else -> tryLock(blockerOn, now, zone)
 }
 
-/** With no schedule to go by and several modes, [Tap.PICK_MODE] asks for a [mode]. It says nothing about surprise locks: they give the same answer. */
-fun State.tryLock(blockerOn: Boolean, now: Long, zone: ZoneId = ZoneId.systemDefault(), mode: String? = null): Pair<State, Tap> {
+/** With no schedule to go by, [Tap.PICK_MODE] asks for a [mode] and how long, up to [until]. It says nothing about surprise locks: they give the same answer. */
+fun State.tryLock(blockerOn: Boolean, now: Long, zone: ZoneId = ZoneId.systemDefault(), mode: String? = null, until: Long? = null): Pair<State, Tap> {
     if (keys.isEmpty()) return this to Tap.NO_KEY
     if (byHand(now, zone).first.none { it.filled }) return this to Tap.NO_APPS
     if (!blockerOn) return this to Tap.BLOCKER_OFF
@@ -675,8 +747,8 @@ fun State.tryLock(blockerOn: Boolean, now: Long, zone: ZoneId = ZoneId.systemDef
     val base = if (again) copy(pause = pause?.copy(manual = null)).resumeNow(now, zone) else if (pause != null) resumeNow(now, zone) else this
     val scheduled = if (base.locked) base else base.startReady(now, zone)
     if (scheduled.locked && !again) return scheduled to Tap.LOCKED
-    val pick = usable.find { it.id == mode } ?: usable.singleOrNull() ?: return this to if (usable.isEmpty()) Tap.NO_APPS else Tap.PICK_MODE
-    return base.lock(now, pick.id) to Tap.LOCKED
+    val pick = usable.find { it.id == mode } ?: return this to if (usable.isEmpty()) Tap.NO_APPS else Tap.PICK_MODE
+    return base.lock(now, pick.id, until) to Tap.LOCKED
 }
 
 /** Which kind of content a paired tag holds, judged from its saved details. */

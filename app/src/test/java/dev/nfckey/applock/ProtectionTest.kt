@@ -38,7 +38,7 @@ class ProtectionTest {
     }
 
     @Test fun settingsStayOpenOnlyWhereYouChoseThat() {
-        assertEquals(Tap.LOCKED, Repo.lockNow())
+        assertEquals(Tap.LOCKED, Repo.lockNow("w"))
         for (pkg in Cover.SETTINGS) assertEquals(pkg, !BuildConfig.PLAY, covered(pkg))
         admin.setActiveAdmin(ComponentName(app, LockAdmin::class.java))
         for (pkg in Cover.SETTINGS) assertTrue(pkg, covered(pkg))
@@ -46,7 +46,7 @@ class ProtectionTest {
 
     @Test fun protectionNeverComesOffDuringALock() {
         admin.setActiveAdmin(ComponentName(app, LockAdmin::class.java))
-        assertEquals(Tap.LOCKED, Repo.lockNow())
+        assertEquals(Tap.LOCKED, Repo.lockNow("w"))
         assertFalse(Repo.unprotect()); assertTrue(Repo.adminOn())
         Repo.update { it.unlock() }
         assertTrue(Repo.unprotect()); assertFalse(Repo.adminOn())

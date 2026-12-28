@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -22,9 +23,13 @@ const val PAUSE = "Pause while unlocked"
 @Composable
 fun LabsScreen(a: MainActivity, state: State) = Page(EXTRAS, "Things to try, some of them new and still being tried out. All of them are off until you turn them on.") {
     a.message?.let { Text(it, color = Accent) }
-    Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment, and things to do instead.") { a.message = null; a.screen = Screen.PAUSE_APPS }
+    Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment before an app opens.") { a.message = null; a.screen = Screen.PAUSE_APPS }
     Row2(LIMITS, if (state.limits.isEmpty()) "Off" else countLabel(state.limits.size), "A set time each day for an app.") { a.message = null; a.screen = Screen.LIMITS }
-    if (Gray.possible) GrayRow(a, state)
+    // Only a reminder of an idea, for whoever makes this app.
+    Column(Modifier.fillMaxWidth().alpha(0.5f).clip(RoundedCornerShape(18.dp)).background(Panel).padding(horizontal = 18.dp, vertical = 11.dp)) {
+        Text(PLAN)
+        Text("Not ready yet.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
@@ -35,14 +40,13 @@ fun PauseApps(state: State) {
         item {
             Text(PAUSE, Modifier.padding(top = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "This one is for when your phone is unlocked. When you open an app you tick here, you get a quiet screen for ${PauseActivity.MOMENT} seconds. Then you choose: open it, or not now. If you go back to it within ${longLabel(Breather.VISIT / 60_000)}, it opens right away.\n\n" +
-                    "It's off during a lock and in the car, and it never holds up a call. Nothing is counted.", color = Muted,
+                "Tick the apps you open without thinking. Before one opens, you'll get a ${PauseActivity.MOMENT}-second pause and an idea for something else to do. ${Ideas.ALL.size} ideas are built in, and you can add your own.", color = Muted,
             )
             ToDo(state.toDo)
             Text("Apps", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), placeholder = { Text("Search") }, singleLine = true)
         }
-        appRows(apps, query, ticked = { it.pkg in state.pauseApps }, onUntickAll = { group -> Repo.edit { s -> s.copy(pauseApps = s.pauseApps - group.map { it.pkg }.toSet()) } }) { e ->
+        appRows(apps, query, ticked = { it.pkg in state.pauseApps }, first = { it.tempting }, onUntickAll = { group -> Repo.edit { s -> s.copy(pauseApps = s.pauseApps - group.map { it.pkg }.toSet()) } }) { e ->
             Repo.edit { it.copy(pauseApps = if (e.pkg in it.pauseApps) it.pauseApps - e.pkg else it.pauseApps + e.pkg) }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -54,8 +58,7 @@ fun PauseApps(state: State) {
 private fun ToDo(all: List<String>) = Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp)) {
     var typed by remember { mutableStateOf("") }
     fun add() { if (typed.isNotBlank()) Repo.edit { it.withIdea(typed) }; typed = "" }
-    Text("Things to do instead")
-    Text("The quiet screen shows one idea at a time, from ${Ideas.ALL.size} that come with ${BuildConfig.APP_NAME}. Write your own too: yours come first.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+    Text("Your own ideas")
     all.forEach { idea ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(idea, Modifier.weight(1f))
