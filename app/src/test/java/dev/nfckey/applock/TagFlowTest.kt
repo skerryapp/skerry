@@ -254,6 +254,19 @@ class TagFlowTest {
         Repo.guide(false); Repo.update { it.startReady(SteadyClock.now(), Repo.zone()) }; assertTrue(Repo.state.value.locked)
     }
 
+    @Test fun writingOnATagSaysWhenItIsDone() {
+        Repo.guide(true)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun empty() = ScannedTag("empty", "Serial", blank = true)
+        a.place = "Attic"; a.startPairing(); a.onTag(empty()); pass(1500); a.onTag(empty())
+        assertNotNull(a.emptyKey); a.writeTag(); assertEquals("empty", a.writeOn)
+        a.onWritten(null); assertNotNull("says that it failed", a.message); assertNull(a.written); assertTrue(a.writing)
+        a.onWritten(ScannedTag("empty", "Now ours", written = true)); assertNotNull(a.written); assertNull(a.message); assertTrue("waits for Next", Repo.state.value.keys.isEmpty())
+        a.keepTag(a.emptyKey!!)
+        Repo.state.value.keys.single().let { assertEquals("Attic", it.name); assertEquals("Now ours", it.details) }
+        assertNull(a.written); assertFalse(a.writing); Repo.guide(false)
+    }
+
     @Test fun theTagOfTheSetupIsNamedAfterItsPlace() {
         Repo.guide(true)
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()

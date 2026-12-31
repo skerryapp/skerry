@@ -26,10 +26,15 @@ fun LabsScreen(a: MainActivity, state: State) = Page(EXTRAS, "Things to try, som
     Row2(PAUSE, if (state.pauseApps.isEmpty()) "Off" else countLabel(state.pauseApps.size), "A quiet moment before an app opens.") { a.message = null; a.screen = Screen.PAUSE_APPS }
     Row2(LIMITS, if (state.limits.isEmpty()) "Off" else countLabel(state.limits.size), "A set time each day for an app.") { a.message = null; a.screen = Screen.LIMITS }
     // Only a reminder of an idea, for whoever makes this app.
-    Column(Modifier.fillMaxWidth().alpha(0.5f).clip(RoundedCornerShape(18.dp)).background(Panel).padding(horizontal = 18.dp, vertical = 11.dp)) {
-        Text(PLAN)
-        Text("Not ready yet.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-    }
+    Later(PLAN, "Not ready yet.")
+    // Where it does work, it's on the page of each mode.
+    if (Samsung.phone && !remember(a.refresh) { Samsung.works }) Later(GRAY, "Your phone doesn't let apps do this.")
+}
+
+@Composable
+private fun Later(title: String, why: String) = Column(Modifier.fillMaxWidth().alpha(0.5f).clip(RoundedCornerShape(18.dp)).background(Panel).padding(horizontal = 18.dp, vertical = 11.dp)) {
+    Text(title)
+    Text(why, color = Muted, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

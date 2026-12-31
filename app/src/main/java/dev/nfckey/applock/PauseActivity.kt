@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.io.File
+import kotlin.math.abs
 
 /** Decides when an app you chose under Labs waits a moment before it opens. What you chose then is written down on this phone, for a fuller Activity tab later and for [Report]. */
 object Breather {
@@ -30,26 +31,37 @@ object Breather {
     /** The app that was just opened from the pause. Android doesn't always say that it's in front then. */
     var through: String? = null
 
+    /** The app that is open now and was let through, for [left]. */
+    private var inside: String? = null
+
+    /** The 5 minutes count from the moment you leave an app, however long you were in it. */
+    fun left() {
+        inside?.let { Repo.seen(it, SteadyClock.now()) }
+        inside = null
+    }
+
     /** Called whenever a screen comes to the front, and every few seconds while it stays there. */
     fun check(context: Context, source: ComponentName) {
         val pkg = source.packageName
         val state = Repo.state.value
         if (pkg !in state.pauseApps) return
         // Blocked, so not a visit.
-        if (state.locked && Repo.blocks(pkg)) return
+        if (state.locked && Repo.blocks(pkg)) { inside = null; return }
         val now = SteadyClock.now()
-        if (state.waitsFor(pkg) && !visiting(pkg, now) && !inCall(context) && !Repo.isVoiceTyping(source))
+        if (state.waitsFor(pkg) && !visiting(pkg, now) && !inCall(context) && !Repo.isVoiceTyping(source)) {
+            inside = null
             context.startActivity(Intent(context, PauseActivity::class.java).putExtra(PauseActivity.PACKAGE, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        else opened(pkg, now)
+        } else opened(pkg, now)
     }
 
     /** "time,app,what", such as "Not now". */
     fun note(context: Context, pkg: String, what: String) { runCatching { File(context.filesDir, Usage.PAUSES).appendText("${System.currentTimeMillis()},$pkg,$what\n") } }
 
     /** Saved, so that a restart of this app doesn't make you wait again. */
-    fun opened(pkg: String, now: Long = SteadyClock.now()) = Repo.seen(pkg, now)
+    fun opened(pkg: String, now: Long = SteadyClock.now()) { inside = pkg; Repo.seen(pkg, now) }
 
-    fun visiting(pkg: String, now: Long) = Repo.lastSeen(pkg)?.let { now - it in 0 until VISIT } == true
+    /** Either way around, as the phone's clock can also be set back a little. */
+    fun visiting(pkg: String, now: Long) = Repo.lastSeen(pkg)?.let { abs(now - it) < VISIT } == true
 
     /** A call through an app like WhatsApp, ringing or going on, must never have to wait. */
     fun inCall(context: Context) = context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
@@ -61,6 +73,8 @@ class PauseActivity : ComponentActivity() {
     private var idea by mutableStateOf<String?>(null)
     /** Goes up with each new visit, which starts the moment again. */
     private var visit by mutableIntStateOf(0)
+    /** The moment is over, and nothing was chosen yet. */
+    private var waited = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,7 +88,7 @@ class PauseActivity : ComponentActivity() {
                 val name = remember(pkg) { runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("This app") }
                 var left by rememberSaveable(visit) { mutableIntStateOf(MOMENT) }
                 // Only while it can be seen: Compose stops its clock when the screen is off or covered.
-                LaunchedEffect(visit) { while (left > 0) { withFrameNanos {}; delay(1_000); left-- } }
+                LaunchedEffect(visit) { while (left > 0) { withFrameNanos {}; delay(1_000); left-- }; waited = true }
                 Moment(name, idea, idea in state.toDo, left, ::notNow) { Breather.note(this, pkg, "Opened"); Breather.opened(pkg); Breather.through = pkg; finish() }
             }
         }
@@ -92,13 +106,22 @@ class PauseActivity : ComponentActivity() {
         outState.putString(IDEA, idea)
     }
 
+    /** You waited for it, so leaving some other way, such as to answer a message, doesn't make you wait again. */
+    override fun onStop() {
+        super.onStop()
+        if (waited) Repo.seen(pkg, SteadyClock.now())
+        waited = false
+    }
+
     private fun show(intent: Intent, before: String?) {
+        waited = false
         pkg = intent.getStringExtra(PACKAGE).orEmpty()
         Breather.through = null
         idea = before ?: Repo.state.value.toDo.let { own -> ideas.next(own, own - Repo.ideasShown).also { if (it in own) Repo.ideasShown = Repo.ideasShown.intersect(own.toSet()) + it } }.also { Breather.note(this, pkg, "Shown") }
     }
 
     private fun notNow() {
+        waited = false
         Breather.note(this, pkg, "Not now")
         goHome()
     }

@@ -105,16 +105,7 @@ fun EditSchedule(a: MainActivity, s: Schedule, state: State) {
             Choice("Schedule", "You choose the days and hours.", !s.random) { a.editing = s.copy(total = 0) }
             Choice("Surprise", "Short locks when you don't expect them.", s.random) { if (!s.random) a.editing = s.copy(total = 120, days = s.days.ifEmpty { DayOfWeek.entries.toSet() }) }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            DayOfWeek.entries.forEach { d ->
-                val on = d in s.days
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape).background(if (on) Accent else Panel)
-                        .toggleable(on) { a.editing = s.copy(days = if (on) s.days - d else s.days + d) },
-                    Alignment.Center,
-                ) { Text(d.name.take(2).lowercase().replaceFirstChar { it.uppercase() }, color = if (on) Ink else Muted) }
-            }
-        }
+        Days(s.days) { a.editing = s.copy(days = it) }
         TimeRow("From", s.from) { a.editing = s.copy(from = it) }
         TimeRow(if (s.to <= s.from) "To (next day)" else "To", s.to) { a.editing = s.copy(to = it) }
         if (s.random) {
@@ -316,13 +307,40 @@ private fun DayRow(date: LocalDate, onPick: (LocalDate) -> Unit) {
 fun TimeRow(label: String, minute: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row2(label, clock(minute)) { open = true }
-    if (!open) return
+    if (open) PickTime(minute, { open = false }, onPick)
+}
+
+/** The same, small enough for two next to each other. */
+@Composable
+fun TimeBox(label: String, minute: Int, modifier: Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Panel).clickable { open = true }.padding(horizontal = 18.dp, vertical = 11.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Text(clock(minute), color = Accent)
+    }
+    if (open) PickTime(minute, { open = false }, onPick)
+}
+
+/** The days of the week as round buttons. */
+@Composable
+fun Days(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    DayOfWeek.entries.forEach { d ->
+        val on = d in days
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(if (on) Accent else Panel).toggleable(on) { onChange(if (on) days - d else days + d) }, Alignment.Center,
+        ) { Text(d.name.take(2).lowercase().replaceFirstChar { it.uppercase() }, color = if (on) Ink else Muted) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickTime(minute: Int, onClose: () -> Unit, onPick: (Int) -> Unit) {
     val picker = rememberTimePickerState(minute / 60, minute % 60, use24Hour)
     AlertDialog(
-        onDismissRequest = { open = false },
+        onDismissRequest = onClose,
         text = { TimePicker(picker) },
-        confirmButton = { TextButton(onClick = { open = false; onPick(picker.hour * 60 + picker.minute) }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onClose(); onPick(picker.hour * 60 + picker.minute) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = { onClose() }) { Text("Cancel") } },
     )
 }
 

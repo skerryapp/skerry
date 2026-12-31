@@ -18,15 +18,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Android 16 and later: to warn that Advanced Protection is on, because it can stop this app. -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
-    <!-- Extras, both asked for only when switched on: the printed QR code, and black and white during a lock. -->
+    <!-- Both asked for only when switched on: the printed QR code, and what a mode does to your phone while it is on. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Samsung only: to start and end a routine you saved in Modes and Routines. Unknown on other phones, where it does nothing. -->
+    <uses-permission android:name="com.samsung.android.app.routines.permission.READ_ROUTINE_INFO" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <!-- Without it, a printed QR code does the same as a tag. -->
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <queries>
+        <package android:name="com.samsung.android.app.routines" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -90,6 +93,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="skerryapp.github.io" android:pathPrefix="/fdroid/together" />
                 <data android:pathPrefix="/fdroid/play/together" />
+            </intent-filter>
+            <!-- Up to 0.32 invites had the address above. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="skerryapp.com" android:pathPrefix="/together" />
+                <data android:pathPrefix="/play/together" />
             </intent-filter>
             <!-- Blank tags, or any tag no other app claims. -->
             <intent-filter>

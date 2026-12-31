@@ -26,7 +26,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -95,7 +101,7 @@ fun LockUi(a: MainActivity) {
     BackHandler(a.screen != Screen.HOME) {
         a.message = null
         a.screen = when (a.screen) {
-            Screen.PAIR -> if (Repo.guide) Screen.HOME else Screen.KEYS
+            Screen.PAIR -> if (a.writing) return@BackHandler a.stopWriting() else if (Repo.guide) Screen.HOME else Screen.KEYS
             // Before anything was chosen, going back is enough to call it off.
             Screen.EDIT_SCHEDULE -> return@BackHandler if (a.settingUp) { val own = state.mode(a.editingMode).own; a.dropMode(); a.screen = if (own) Screen.NAME else Screen.MODES } else a.leaveTimes()
             Screen.APPS -> if (setup) return@BackHandler Unit.also { a.askSave = true } else Screen.MODES
@@ -364,7 +370,9 @@ private fun SettingsTab(a: MainActivity, state: State) = Column(
     run {
         var on by remember(a.refresh) { mutableStateOf(Repo.adminOn()) }
         // Turning it on is up to Android, which asks first.
-        SwitchRow(PROTECTION, if (BuildConfig.PLAY) "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi." else "No uninstalling during a lock.", on) { if (it) a.openAdmin() else if (Repo.unprotect()) on = false }
+        if (!on) Row2(PROTECTION, "Off", if (BuildConfig.PLAY) "No uninstalling during a lock, and no Settings, except for Wi-Fi." else "No uninstalling during a lock.", mark = MUST, onClick = a::openAdmin)
+        // Everywhere else it's turned off in the phone's own Settings, so there's nothing left to do here.
+        else if (BuildConfig.PLAY) SwitchRow(PROTECTION, "During a lock, ${BuildConfig.APP_NAME} can't be uninstalled, and your phone's Settings stay closed, except for Wi-Fi.", true) { if (Repo.unprotect()) on = false }
     }
     NotificationsRow(a)
     StayOnRow(a)
@@ -514,7 +522,10 @@ private fun AppList(a: MainActivity, mode: Mode, state: State) {
                 }
                 ModeTimes(a, mode, state, swiped)
                 UndoTime(state, swiped)
-                if (mode.isSleep) Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) { NightRows(a, state) }
+                Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Heading("While it's on")
+                    WhileOn(a, state, mode)
+                }
             }
             if (!list) return@item Everything(a, state)
             if (mode.suggestion == Suggestion.HIDEAWAY.name && !mode.everything) Column(Modifier.padding(top = 12.dp)) {
@@ -533,18 +544,15 @@ private fun AppList(a: MainActivity, mode: Mode, state: State) {
             apps, query, ticked = { it.pkg in mode.allowed }, first = { mode.suggests(it) }, note = { state.alwaysNote(it, it.pkg in mode.allowed) },
             onUntickAll = { group -> edit { it.pick(it.allowed - group.map { e -> e.pkg }.toSet()) } },
         ) { e -> edit { it.pick(if (e.pkg in it.allowed) it.allowed - e.pkg else it.allowed + e.pkg) } }
-        // Rarely needed, so it's out of the way.
-        if (mode.id != DRIVING && mode.id != LISTENING && !mode.draft) item { PauseLink(mode, state) }
         item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
-private fun PauseLink(mode: Mode, state: State) {
+private fun PauseButton(mode: Mode, onPause: (Long) -> Unit) {
     var pausing by remember { mutableStateOf(false) }
-    if (state.times(mode).isEmpty() && state.devices(mode).isEmpty() || state.pausedUntil(mode, SteadyClock.now()) != null) return
-    TextButton({ pausing = true }) { Text("Pause ${mode.spoken} for a few days") }
-    if (pausing) PauseDialog(mode.spoken, { until -> Repo.setUp { it, time, zone -> it.pauseMode(mode, until, time, zone) } }) { pausing = false }
+    OutlinedButton({ pausing = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Pause for a bit") }
+    if (pausing) PauseDialog(mode.spoken, onPause) { pausing = false }
 }
 
 fun either(names: List<String>) = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " or " + names.last()
@@ -559,12 +567,15 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
     // Paused as a whole, or else only a part of it, which then says so itself.
     val paused = state.pausedUntil(mode, now)
     fun pause(until: Long) = Repo.setUp { it, time, zone -> it.pauseMode(mode, until, time, zone) }
-    Text(if (mode.isSimple || mode.isSleep) "Your hours" else "When it locks", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
-    if (paused != null) Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${pausedLabel(paused, Repo.zone())}.${if (state.deviceOnly(mode)) "" else " You can still lock by hand."}".wholeTimes(), Modifier.weight(1f).padding(end = 12.dp), color = Accent)
-        Button(onClick = { pause(0) }) { Text("Resume") }
+    Heading("When it locks")
+    if (paused != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp), Arrangement.spacedBy(4.dp)) {
+        Text(pausedLabel(paused, Repo.zone()).wholeTimes(), color = Accent, fontWeight = FontWeight.SemiBold)
+        Text("Then it goes on by itself.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = { pause(0) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Resume now") }
     }
-    times.forEach { s -> SwipeTime(a, state, swiped, s, if (s.on(now) || paused != null) s.subtitle().takeIf { s.random } else pausedLabel(s.offUntil, Repo.zone())) }
+    Column(Modifier.alpha(if (paused == null) 1f else 0.5f), Arrangement.spacedBy(8.dp)) {
+        times.forEach { s -> SwipeTime(a, state, swiped, s, if (s.on(now) || paused != null) s.subtitle().takeIf { s.random } else pausedLabel(s.offUntil, Repo.zone())) }
+    }
     // From up to 0.17, when any mode could have devices.
     var switchingOff by remember { mutableStateOf<Car?>(null) }
     fun change(car: Car, until: Long?) = Repo.edit { s -> s.copy(cars = s.cars.mapNotNull { if (it.address != car.address) it else until?.let { u -> it.copy(offUntil = u) } }) }
@@ -575,6 +586,7 @@ private fun ModeTimes(a: MainActivity, mode: Mode, state: State, swiped: Swiped)
     if (devices.isNotEmpty() && !mode.everything) Text("When it connects during another mode, the apps you tick here open too${if (state.modes.any { it.everything }) ", except in Hideaway" else ""}.", color = Muted, style = MaterialTheme.typography.bodyMedium)
     if (offs.isNotEmpty()) {
         TextButton(onClick = { a.editSchedule(state.anotherTime(mode.id)) }) { Text(if (times.isEmpty()) "Add a time" else "Add another time") }
+        if (paused == null && !mode.draft) PauseButton(mode, ::pause)
         return@Column
     }
     val offered = remember(mode.id) { state.startSchedule(mode.id) }
@@ -587,7 +599,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp),
 ) {
     Text(TAGS, style = MaterialTheme.typography.headlineSmall)
-    Text(if (state.keys.isEmpty()) "Your off switch: a tag or a printed code locks and unlocks this phone. Nothing locks until you add one." else "Any of these locks and unlocks this phone. Tags are only read, never changed.", color = Muted)
+    Text(if (state.keys.isEmpty()) "Your off switch: a tag or a printed code locks and unlocks this phone. Nothing locks until you add one." else "Any of these locks and unlocks this phone.", color = Muted)
     a.message?.let { Text(it, color = Accent) }
     state.keys.forEach { key ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp)) {
@@ -611,6 +623,7 @@ private fun Keys(a: MainActivity, state: State) = Column(
 @Composable
 private fun Pair(a: MainActivity, state: State) {
     a.newKey?.let { return NameTag(a, it, state) }
+    a.emptyKey?.let { return EmptyTag(a, it) }
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Dial(a.firstScan != null)
         Spacer(Modifier.height(32.dp))
@@ -623,6 +636,52 @@ private fun Pair(a: MainActivity, state: State) {
             Spacer(Modifier.height(24.dp))
             Card("NFC is off", "Your phone can't sense your tag until it's on.", "Turn on NFC", a::openNfc)
         }
+    }
+}
+
+/** An empty tag makes Android ask which app it's for, again and again. The answer can be written on it. */
+@Composable
+private fun EmptyTag(a: MainActivity, key: Key) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp), if (a.writing) Arrangement.spacedBy(12.dp, Alignment.CenterVertically) else Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+    if (a.written != null) {
+        TagOnBack(Modifier.size(200.dp, 220.dp))
+        Text("Done", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text("This tag opens ${BuildConfig.APP_NAME} from now on. You can take it away.", color = Muted, textAlign = TextAlign.Center)
+        Button({ a.keepTag(key) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Next") }
+        return@Column
+    }
+    if (a.writing) {
+        TagOnBack(Modifier.size(200.dp, 220.dp))
+        Text("Hold the tag against the back of your phone", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(a.message ?: "Near the top, where the reader is. Keep it still for a moment.", color = if (a.message == null) Muted else Accent, textAlign = TextAlign.Center)
+        TextButton(a::stopWriting) { Text("Cancel") }
+        return@Column
+    }
+    Text("Open ${BuildConfig.APP_NAME} with one tap?", Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    Text("This tag is empty, so your phone may ask which app to use each time you tap it.", Modifier.fillMaxWidth(), color = Muted)
+    Text("${BuildConfig.APP_NAME} can write its name on the tag. Then ${BuildConfig.APP_NAME} always opens. Nothing else goes on it.", Modifier.fillMaxWidth(), color = Muted)
+    Button(a::writeTag, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp)) { Text("Write on this tag") }
+    OutlinedButton({ a.keepTag(key) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("No thanks") }
+    Text("The tag works either way.", color = Muted)
+}
+
+/** The back of a phone with its cameras, and a tag held against the top. */
+@Composable
+private fun TagOnBack(modifier: Modifier) {
+    val (line, body, tag) = Triple(Accent, Panel, Ink)
+    Canvas(modifier.clearAndSetSemantics {}) {
+        val u = size.height / 220
+        val phone = Size(116 * u, 206 * u)
+        val at = Offset((size.width - phone.width) / 2, 7 * u)
+        val pen = Stroke(4 * u)
+        drawRoundRect(body, at, phone, CornerRadius(20 * u))
+        drawRoundRect(line, at, phone, CornerRadius(20 * u), pen)
+        for (i in 0..2) drawCircle(line, 8 * u, at + Offset(21 * u, (24 + 25 * i) * u), style = Stroke(3 * u))
+        val middle = at + Offset(74 * u, 50 * u)
+        drawCircle(tag, 32 * u, middle)
+        drawCircle(line, 32 * u, middle, style = pen)
+        // The coil inside a tag.
+        for (r in listOf(21, 13)) drawCircle(line, r * u, middle, style = Stroke(2.5f * u))
+        drawCircle(line, 4 * u, middle)
     }
 }
 
@@ -727,7 +786,7 @@ private fun Welcome(onDone: () -> Unit) = Column(Modifier.fillMaxSize().safeDraw
         Spacer(Modifier.height(36.dp))
         Text(TAGLINE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
-        Text("Your own quiet island, with only what you need.", color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        Text("A quiet home screen, with only what you need.", color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
     }
     Button(onDone, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Get started") }
 }

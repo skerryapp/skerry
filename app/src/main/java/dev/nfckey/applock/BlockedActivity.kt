@@ -54,9 +54,9 @@ class BlockedActivity : NfcActivity() {
                     Spacer(Modifier.height(8.dp))
                     Text(note ?: state.lockLine.wholeTimes(), color = Muted, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(32.dp))
-                    Button(onClick = ::goHome) { Text(if (state.islandHome) "Go to your island" else "Go to home screen") }
+                    Button(onClick = ::goHome) { Text("Go to home screen") }
                     // Only this way around: turning it off during a lock would be a step back.
-                    if (!state.islandHome) TextButton({ Repo.edit { it.copy(islandHome = true) } }) { Text("Turn on the island home screen") }
+                    if (!state.islandHome) TextButton({ Repo.edit { it.copy(islandHome = true) } }) { Text("Turn on the simple home screen") }
                 }
             }
         }

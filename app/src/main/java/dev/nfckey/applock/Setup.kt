@@ -9,11 +9,12 @@ import androidx.compose.runtime.*
 import org.json.JSONObject
 
 /** What moves to a new phone: your keys, modes, schedules and devices. Not the lock itself, nor the emergency unlocks already used. */
+// "gray" and "night" are only in files from up to 0.32.
 private val MOVES = listOf("modes", "selected", "schedules", "cars", "keys", "alwaysOn", "islandHome", "driving", "drivingOffUntil", "drivingFilled", "listening", "listeningFilled", "pauseApps", "toDo", "gray", "night", "nightCalls", "limits")
 private const val MARK = "skerrySetup"
 
 fun State.setupFile(): String = JSONObject(toJson()).let { all ->
-    JSONObject().put(MARK, 1).also { o -> MOVES.forEach { o.put(it, all.get(it)) } }.toString(2)
+    JSONObject().put(MARK, 1).also { o -> MOVES.forEach { o.put(it, all.opt(it)) } }.toString(2)
 }
 
 /** This phone's state with the setup in [file], or null if it isn't one of our files. */
@@ -64,7 +65,7 @@ fun MoveScreen(a: MainActivity) = Page(
             onDismissRequest = { a.setup = null },
             title = { Text("Replace this phone's setup?") },
             text = { Text("The modes, their times, Bluetooth devices and tags on this phone are replaced by the ones in the file. If one of those devices is connected now, your phone locks right away.") },
-            confirmButton = { TextButton(onClick = { Night.forget(a); SetupFile.use(file); Night.set(a, Repo.state.value); a.setup = null; a.message = "Your setup is loaded." }) { Text("Replace") } },
+            confirmButton = { TextButton(onClick = { Night.forget(a); SetupFile.use(file); Night.set(a, Repo.state.value); Repo.lookForRoutines(); a.setup = null; a.message = "Your setup is loaded." }) { Text("Replace") } },
             dismissButton = { TextButton(onClick = { a.setup = null }) { Text("Cancel") } },
         )
     }

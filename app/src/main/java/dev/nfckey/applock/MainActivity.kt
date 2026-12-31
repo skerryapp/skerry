@@ -37,6 +37,15 @@ class MainActivity : NfcActivity() {
     var welcome by mutableStateOf(!Repo.welcomed)
     /** Read twice, and waiting for a name. */
     var newKey by mutableStateOf<Key?>(null)
+    /** Read twice, and empty, so it could open this app right away: asks whether to write that on it. */
+    var emptyKey by mutableStateOf<Key?>(null)
+        private set
+    /** You said yes, so it's waiting for the tag. */
+    var writing by mutableStateOf(false)
+        private set
+    /** It's on the tag. */
+    var written by mutableStateOf<ScannedTag?>(null)
+        private set
     /** What is typed on the page that names a mode of your own. Kept for going back to it. */
     var ownName by mutableStateOf("")
     var askSpare by mutableStateOf(false)
@@ -138,7 +147,8 @@ class MainActivity : NfcActivity() {
         printing = false
         sending = false
         Repo.tick()
-        // You may have just allowed it in Settings.
+        // You may have just allowed it in Settings, or saved it in Samsung's app.
+        Repo.lookForRoutines()
         Night.set(this, Repo.state.value)
         Dark.set(this, Repo.state.value)
         // Android always lets an app that you have open start the backup.
@@ -200,7 +210,41 @@ class MainActivity : NfcActivity() {
         newKey = null
         firstScan = null
         message = null
+        stopWriting()
+        emptyKey = null
         screen = Screen.PAIR
+    }
+
+    fun writeTag() {
+        message = null
+        writing = true
+        writeOnLast()
+    }
+
+    fun stopWriting() {
+        writing = false
+        written = null
+    }
+
+    /** Only on that page. A lock that starts meanwhile leads away from it, and then the tag has to unlock again. */
+    public override val writeOn get() = emptyKey?.id?.takeIf { writing && screen == Screen.PAIR && !Repo.state.value.locked }
+
+    public override fun onWritten(tag: ScannedTag?) {
+        if (written != null) return
+        buzz(tag != null)
+        if (tag == null) { message = "That didn't work. Take the same tag away, then hold it there again."; return }
+        markSeen(tag)
+        message = null
+        written = tag
+    }
+
+    /** On to its name, or in the setup, where that was asked before, all done. */
+    fun keepTag(key: Key) {
+        val details = written?.details ?: key.details
+        stopWriting()
+        message = null
+        emptyKey = null
+        place.takeIf { Repo.guide }.let { if (it == null) newKey = key.copy(details = details) else addKey(key.copy(name = it, details = details)) }
     }
 
     override fun onTag(tag: ScannedTag) {
@@ -342,7 +386,7 @@ class MainActivity : NfcActivity() {
 
     /** Asks for the tag twice, to prove it looks the same each time before trusting it to unlock. */
     private fun pair(tag: ScannedTag) {
-        if (Repo.state.value.locked || newKey != null) return
+        if (Repo.state.value.locked || newKey != null || emptyKey != null) return
         if (pairTaps.isRepeat("any", SystemClock.elapsedRealtime())) return
         markSeen(tag)
         val first = firstScan
@@ -355,13 +399,14 @@ class MainActivity : NfcActivity() {
                 val key = Key(tag.keyId, nextName(Repo.state.value), tag.details)
                 firstScan = null
                 buzz(true)
-                place.takeIf { Repo.guide }.let { if (it == null) newKey = key else addKey(key.copy(name = it)) }
+                if (first.blank && tag.blank) emptyKey = key else keepTag(key)
             }
         }
     }
 
     fun addKey(key: Key) {
         newKey = null
+        emptyKey = null
         if (key.printed) { Repo.keepCode(key.id); QrCode.forget(this) }
         else if (Repo.guide) Repo.newCode = null // It was a tag after all.
         place = null
@@ -496,7 +541,7 @@ class MainActivity : NfcActivity() {
         editMode(id)
         // Its page asks when, so there is nothing to go through first.
         if (suggestion == Suggestion.SIMPLE) return Repo.edit { s -> s.editMode(id) { it.copy(draft = false) } }
-        suggestSchedule(suggestion?.let { Repo.state.value.suggested(it, id) } ?: Repo.state.value.anotherTime(id))
+        suggestSchedule(suggestion?.schedule(id) ?: Repo.state.value.anotherTime(id))
         settingUp = true
         byItself = true
     }
@@ -562,6 +607,11 @@ class MainActivity : NfcActivity() {
         consent = false
         BlockerService.turnOff()
         message = "App blocking is off, so nothing is blocked. You can turn it on whenever you like."
+    }
+    /** Samsung's own screen, with the routine filled in: see [Samsung]. */
+    fun openRoutine(mode: String, effect: Samsung.Effect) {
+        Repo.awaitRoutine(mode, effect)
+        if (!Samsung.offer(this, effect)) message = "That didn't work on this phone."
     }
     fun openNotifications() = startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     /** Also during a lock: see [Cover.isSettings]. */

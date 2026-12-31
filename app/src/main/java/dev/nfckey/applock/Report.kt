@@ -47,12 +47,12 @@ object Report {
             "Setup" to listOf(
                 "Tags: ${state.keys.count { !it.printed }}, printed codes: ${state.keys.count { it.printed }}",
                 "Always On apps: ${names.apps(state.alwaysOn)}",
-                "Island home screen: ${yes(state.islandHome)}, black and white: ${yes(state.gray)}, Do Not Disturb in Sleep: ${yes(state.night)}",
+                "$ISLAND: ${yes(state.islandHome)}",
                 "Apps with a pause: ${names.apps(state.pauseApps)}", "Apps with a daily limit: ${names.apps(state.limits.map { it.app })}",
                 "Emergency unlocks used: ${state.emergencyUsed}, automatic locks off: ${yes(state.autoOff)}",
             ),
             "Modes" to (if (state.noMode) emptyList() else state.modes).flatMap { m ->
-                listOf(names.mode(m.name) + (if (m.draft) ", not finished" else "") + ", extra apps: ${names.apps(m.allowed)}") + state.schedules.filter { state.mode(it.mode).id == m.id }.map { "    ${times(it)}" }
+                listOf(names.mode(m.name) + (if (m.draft) ", not finished" else "") + listOfNotNull(QUIET.takeIf { m.quiet }, DARK.takeIf { m.dark }, GRAY.takeIf { m.gray }).joinToString("") { ", $it" } + ", extra apps: ${names.apps(m.allowed)}") + state.schedules.filter { state.mode(it.mode).id == m.id }.map { "    ${times(it)}" }
             } + state.builtIn.map { "${it.name}: ${state.cars.count { c -> state.mode(c.mode).id == it.id }} devices, apps: ${names.apps(it.allowed)}" },
             "Now" to listOf(
                 if (state.locked) "Locked in ${state.lockedIn.joinToString(" and ") { names.mode(it) }}" else if (state.pause != null) "On a break until ${Trouble.stamp(state.pause.until, zone)}" else "Not locked",

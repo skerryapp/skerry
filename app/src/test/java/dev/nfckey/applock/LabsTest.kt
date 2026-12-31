@@ -34,7 +34,7 @@ class LabsTest {
         Repo.agreed = true
         Settings.Secure.putString(app.contentResolver, "enabled_accessibility_services", "io.github.skerryapp.skerry/dev.nfckey.applock.BlockerService")
         listOf(social, "com.example.notes").forEach(::install)
-        Breather.opened(social, -Breather.VISIT * 2)
+        Breather.left(); Repo.seen(social, -Breather.VISIT * 2)
         Repo.newCode = null; app.getSharedPreferences("app", 0).edit().remove("codeName").commit()
         Repo.update { State(keys = listOf(tag), modes = listOf(Mode("w", "Work", setOf("com.example.notes"))), selected = "w", drivingFilled = true, listeningFilled = true) }
     }
@@ -55,7 +55,7 @@ class LabsTest {
 
     @Test fun nothingIsOnFromTheStart() {
         assertNull(opens(social))
-        State().run { assertTrue(pauseApps.isEmpty()); assertTrue(toDo.isEmpty()); assertFalse(gray) }
+        State().run { assertTrue(pauseApps.isEmpty()); assertTrue(toDo.isEmpty()); assertFalse(modes.any { it.gray || it.quiet || it.dark }) }
         assertNull(Repo.newCode)
     }
 
@@ -94,32 +94,49 @@ class LabsTest {
     @Test fun theListIsYours() {
         val s = State().withIdea(" Go for a walk ").withIdea("").withIdea("go for a walk").withIdea("Call Mom")
         assertEquals(listOf("Go for a walk", "Call Mom"), s.toDo)
-        val all = s.copy(pauseApps = setOf(social), gray = true)
+        val all = s.copy(pauseApps = setOf(social))
         assertEquals(all, State.fromJson(all.toJson()))
         assertEquals("it moves to a new phone", all.toDo, State().withSetup(all.setupFile(), 0, java.time.ZoneId.of("UTC"))!!.toDo)
         assertTrue("never blocked, so never held up either", all.setAlwaysOn(social, true).pauseApps.isEmpty())
     }
 
-    @Test fun colorsGoOnlyDuringSleep() {
-        val s = State(keys = listOf(tag), modes = listOf(Mode("w", "Sleep", setOf("a"), Suggestion.SLEEP.name), Mode("d", "Work", setOf("a"))), selected = "w", driving = Mode(DRIVING, "Driving", setOf("m")), gray = true)
+    @Test fun colorsGoOnlyDuringAModeThatSaysSo() {
+        val s = State(keys = listOf(tag), modes = listOf(Mode("w", "Sleep", setOf("a"), Suggestion.SLEEP.name, gray = true), Mode("d", "Work", setOf("a"))), selected = "w", driving = Mode(DRIVING, "Driving", setOf("m")))
         val utc = java.time.ZoneId.of("UTC")
-        assertFalse(s.grayNow); assertTrue(s.lock(1).grayNow); assertFalse(s.lock(1).copy(gray = false).grayNow); assertFalse("another mode", s.lock(1, "d").grayNow)
+        assertFalse(s.grayNow); assertTrue(s.lock(1).grayNow); assertFalse(s.editMode("w") { it.copy(gray = false) }.lock(1).grayNow); assertFalse("another mode", s.lock(1, "d").grayNow)
         assertFalse("a timed unlock", s.lock(1).unlockForNow(2).grayNow)
         assertFalse("the map", s.lock(1).connect(setOf(ANDROID_AUTO), 2, utc).reconcile(2, utc).grayNow)
     }
 
-    @Test fun samsungPhonesStayInColor() {
+    @Test fun aModesSwitchesReachAndroidAndLeaveItsListAgain() {
         val rules = app.getSystemService(android.app.NotificationManager::class.java)
         shadowOf(rules).setNotificationPolicyAccessGranted(true)
-        Gray.forget(app); Night.forget(app); Dark.forget(app); Repo.darkSleep = true; Repo.update { it.copy(gray = true, night = true, modes = listOf(Mode("w", "Sleep", suggestion = Suggestion.SLEEP.name))).lock(1) }
+        Gray.forget(app); Night.forget(app); Dark.forget(app)
+        Repo.update { it.copy(modes = listOf(Mode("w", "Gym", quiet = true, dark = true, gray = true))).lock(1) }
         assertEquals("one for the colors, one for the quiet, one for the dark", 3, rules.automaticZenRules.size)
-        Gray.tidy(app); assertTrue(Repo.state.value.gray); assertTrue(Gray.possible)
-        org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
-        assertFalse(Gray.possible)
-        Gray.tidy(app)
-        assertFalse(Repo.state.value.gray); assertEquals("the quiet one and the dark one are left", setOf("Skerry: Sleep", "Skerry: Dark"), rules.automaticZenRules.values.map { it.name }.toSet())
-        Repo.darkSleep = false; assertEquals("switched off, so it leaves the list", 1, rules.automaticZenRules.size)
+        Repo.update { it.editMode("w") { m -> m.copy(gray = false, dark = false) } }
+        assertEquals("switched off, so they leave the list", 1, rules.automaticZenRules.size)
         assertTrue("the lock goes on", Repo.state.value.locked)
+    }
+
+    /** A Samsung without Modes and Routines, or one that says no, just keeps its colors. */
+    @Test fun aSamsungThatDoesNotAnswerIsLeftAlone() {
+        val rules = app.getSystemService(android.app.NotificationManager::class.java)
+        shadowOf(rules).setNotificationPolicyAccessGranted(true)
+        Gray.forget(app); Night.forget(app); Dark.forget(app)
+        org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
+        assertFalse(Gray.possible); Samsung.look(app); assertFalse(Samsung.works)
+        Repo.update { it.copy(modes = listOf(Mode("w", "Gym", gray = true))).lock(1) }
+        assertTrue(rules.automaticZenRules.isEmpty()); assertTrue(Repo.state.value.locked)
+    }
+
+    /** Twenty minutes in an app you waited for, and back a moment later: that isn't a new visit. */
+    @Test fun aLongVisitCountsFromWhenYouLeft() {
+        Repo.edit { it.copy(pauseApps = setOf(social)) }
+        assertEquals(pause, opens(social)); Breather.opened(social); pass(20)
+        opens("com.example.notes"); pass(4)
+        assertNull("back within 5 minutes", opens(social))
+        opens("com.example.notes"); pass(6); assertEquals(pause, opens(social))
     }
 
     @Test fun aPrintedCodeCanBeRead() {
@@ -181,6 +198,16 @@ class LabsTest {
         // It works in every mode, and nobody has to choose it.
         Repo.update { State(keys = listOf(Key("k", "Fridge", ""))).orSimple().lock(SteadyClock.now()) }
         assertFalse(Repo.blocks("com.example.camera")); assertTrue(Repo.blocks("com.example.maps")); assertTrue("com.example.camera" in Repo.openApps()); assertFalse("com.example.camera" in Repo.alwaysOnApps())
+        // In the car it still opens, but doesn't ask for attention.
+        Repo.update { State(keys = listOf(Key("k", "Fridge", "")), driving = Mode(DRIVING, "Driving", setOf("com.example.maps")), drivingFilled = true).orSimple().connect(setOf(ANDROID_AUTO), SteadyClock.now(), Repo.zone()) }
+        assertTrue(Repo.state.value.isDriving); assertFalse(Repo.blocks("com.example.camera"))
+        assertFalse("com.example.camera" in Repo.openApps()); assertTrue("com.example.camera" in Repo.alwaysOnApps())
+    }
+
+    /** Someone may be looking for this phone, or for something they lost. */
+    @Test fun whatFindsALostPhoneAlwaysWorks() {
+        Repo.update { State(keys = listOf(Key("k", "Fridge", ""))).orSimple().lock(SteadyClock.now()) }
+        for (pkg in listOf("com.google.android.apps.adm", "com.samsung.android.app.find")) { assertFalse(Repo.blocks(pkg)); assertFalse(pkg in Repo.alwaysOnApps()) }
     }
 
     @Test fun theIslandSaysThatALockWasASurprise() {

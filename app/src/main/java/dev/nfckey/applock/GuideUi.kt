@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +56,7 @@ const val ON_DAY = "Tick what you want on your home screen during the day."
 const val ON_NIGHT = "Tick what you want on your home screen at night."
 const val THE_REST = "Every other app is blocked, except Phone, Camera, Clock and your Always On apps."
 
-const val ALWAYS_IS = "For what must work day and night, such as a smoke alarm, a security camera, or an app to find your phone."
+const val ALWAYS_IS = "For what must work day and night, such as a smoke alarm or a security camera."
 const val CODE_IS = "Free. You scan it with your phone."
 const val TAG_IS = "A small sticker you touch with your phone."
 /** The whole idea in three pictures, for people who have never seen anything like it. */
@@ -77,7 +79,7 @@ fun HowItWorks() = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     }
 }
 
-const val WHEN = "When is your day?"
+const val WHEN = "When should your phone be simple?"
 /** The pages of the guided setup, in this order. */
 enum class Step(/** The five questions. The rest is only this app explaining, or Android asking. */ val number: Int? = null) { NEXT, ALWAYS(1), DAY(2), NIGHT(3), WHEN(4), UNLOCK(5), BLOCKER, ADMIN, LAST }
 
@@ -95,6 +97,7 @@ private fun passed(step: Step, state: State) = when (step) {
 fun Guide(a: MainActivity, state: State) {
     var step by remember { mutableStateOf(Step.entries.find { it.name == Repo.guidePage } ?: Step.NEXT) }
     var choosing by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
     fun go(to: Step) { a.message = null; choosing = false; step = to; Repo.guidePage = to.name }
     fun next() = go(Step.entries.first { it > step && !passed(it, state) })
     fun leave() { a.message = null; Repo.guide(false); a.refresh() }
@@ -108,11 +111,24 @@ fun Guide(a: MainActivity, state: State) {
         else if (step > Step.UNLOCK && passed(step, state)) next()
     }
     val code = remember(a.refresh, state.keys, step) { Repo.newCode }
-    val scanning = step == Step.UNLOCK && state.keys.isEmpty() && code != null && !choosing
-    val onBack = { if (scanning) { a.message = null; choosing = true } else back() }
+    // A second way to unlock. Also after the camera or the tag page, while its code isn't scanned yet.
+    var another by remember { mutableStateOf(state.keys.isNotEmpty() && Repo.newCode != null) }
+    LaunchedEffect(state.keys.size) { if (another && Repo.newCode == null) another = false }
+    val asking = step == Step.UNLOCK && (state.keys.isEmpty() || another)
+    val scanning = asking && code != null && !choosing
+    val onBack = { if (scanning) { a.message = null; choosing = true } else if (asking && another) { a.message = null; another = false } else back() }
     BackHandler(onBack = onBack)
     val day = state.modes.find { it.isSimple }
     val night = state.modes.find { it.isSleep }
+    if (ask && night != null) {
+        fun on() { ask = false; next() }
+        // Back from Android's settings with a yes.
+        LaunchedEffect(a.refresh) { if (Gray.allowed(a)) on() }
+        Window("One OK from Android", "$NIGHT_ASK Then come back here.", { ask = false }) {
+            Button({ Gray.openAccess(a) }, Modifier.fillMaxWidth()) { Text("Open settings") }
+            OutlinedButton({ Repo.edit { it.editMode(night.id) { m -> m.copy(quiet = false, gray = false) } }; on() }, Modifier.fillMaxWidth()) { Text("Leave ${if (night.quiet) QUIET else GRAY.lowercase()} off") }
+        }
+    }
     when (step) {
         Step.NEXT -> SetupPage(step, "What happens next", null, onBack, "Next", { Repo.edit { it.withDayAndNight() }; next() }) {
             listOf(
@@ -137,18 +153,23 @@ fun Guide(a: MainActivity, state: State) {
         Step.DAY -> ListPage(step, onBack, ::next) {
             if (day != null) ModeApps(state, day) { Question("What do you need during the day?", "$ON_DAY Phone and Camera are already there.") }
         }
-        Step.NIGHT -> ListPage(step, onBack, ::next) {
-            if (night != null) ModeApps(state, night) { Question("What do you need while you sleep?", "$ON_NIGHT Probably nothing, or maybe a podcast to fall asleep to.") }
+        Step.NIGHT -> ListPage(step, onBack, { if (night?.asksAndroid == true && !Gray.allowed(a)) ask = true else next() }) {
+            if (night != null) ModeApps(state, night) {
+                Question("What do you need while you sleep?", "$ON_NIGHT Probably nothing, or maybe a podcast to fall asleep to.")
+                Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) { WhileOn(a, state, night, setup = true) }
+            }
         }
-        Step.WHEN -> When(a, state, step, onBack, ::next)
+        Step.WHEN -> When(state, step, onBack, ::next)
         Step.UNLOCK -> when {
-            state.keys.isNotEmpty() -> state.keys.last().let { key ->
-                SetupPage(step, if (key.printed) "Your code works" else "Your tag works", "Put it in another room.", onBack, "Next", ::next) {
-                    Card(key.name, "You can add a spare or change the name later, in the Settings tab.")
-                }
+            !asking -> SetupPage(
+                step, if (state.keys.size > 1) "They all work" else if (state.keys.last().printed) "Your code works" else "Your tag works", if (state.keys.size > 1) "Put them in other rooms." else "Put it in another room.", onBack, "Next", ::next,
+                "Add another way to unlock", { a.message = null; choosing = true; another = true },
+            ) {
+                state.keys.forEach { Card(it.name, if (it.printed) "Printed code" else "Tag") }
+                Text("A second tag or code is a good spare. You can also add one later, in the Settings tab.", color = Muted)
             }
             scanning -> SetupCode(a, step, code!!, onBack)
-            else -> Unlock(a, step, onBack) { choosing = false }
+            else -> Unlock(a, state, step, onBack) { choosing = false }
         }
         Step.BLOCKER -> SetupPage(step, "Turn on app blocking", "$BLOCKING Nothing is blocked without it.\n\nWe'll show you what to tap.", onBack, "Turn on", { a.message = null; a.openAccessibility() }) {
             a.message?.let { Text(it, color = Accent) }
@@ -160,7 +181,7 @@ fun Guide(a: MainActivity, state: State) {
 
 /** A page of the setup: a way back at the top, and the way on at the bottom. */
 @Composable
-fun SetupPage(step: Step, title: String, why: String?, onBack: () -> Unit, next: String, onNext: () -> Unit, other: String? = null, onOther: () -> Unit = {}, ready: Boolean = true, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize()) {
+fun SetupPage(step: Step, title: String, why: String?, onBack: () -> Unit, next: String, onNext: () -> Unit, other: String? = null, onOther: () -> Unit = {}, ready: Boolean = true, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
     SetupTop(step, onBack)
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
         Question(title, why)
@@ -195,46 +216,63 @@ private fun Question(title: String, why: String?) = Column(Modifier.padding(top 
     if (why != null) Text(why.wholeTimes(), Modifier.padding(top = 8.dp), color = Muted)
 }
 
-/** The hours of Daytime and Sleep, and what else happens at night. Afterwards both are fully set up. */
+/** The days and hours of Daytime and Sleep. Afterwards both are fully set up. */
 @Composable
-private fun When(a: MainActivity, state: State, step: Step, onBack: () -> Unit, onNext: () -> Unit) {
-    val night = state.modes.find { it.isSleep }
-    val now = remember { night?.let { state.times(it) }?.find { !it.random && !it.always } }
-    var up by rememberSaveable { mutableIntStateOf(now?.to ?: (8 * 60)) }
-    var bed by rememberSaveable { mutableIntStateOf(now?.from ?: (22 * 60)) }
-    var ask by remember { mutableStateOf(false) }
+private fun When(state: State, step: Step, onBack: () -> Unit, onNext: () -> Unit) {
     // Times that are there already stay as they are, unless these change.
-    fun save() { if (!state.hasDayAndNight || up != now?.to || bed != now.from) Repo.setUp { it, time, zone -> it.dayAndNight(up, bed, time, zone) }; onNext() }
-    val clash = night?.let { state.clashes(Suggestion.SLEEP.schedule(it.id).copy(from = bed, to = up)) }?.find { state.mode(it.mode).id != night.id }
-    val allowed = remember(a.refresh) { Gray.allowed(a) }
-    val problem = if (up == bed) "Pick two different times." else clash?.let { "${state.mode(it.mode).spoken} already runs then: ${it.title()}. Change it first, under Modes." }
-    SetupPage(
-        step, WHEN, "By day your phone is simple. At night it sleeps. You can change all of this later under Modes, also for only a few hours or certain days.", onBack,
-        "Next", { if ((state.night || state.gray) && !allowed) ask = true else save() }, ready = problem == null,
-    ) {
-        TimeRow("I get up at", up) { up = it }
-        TimeRow("I go to bed at", bed) { bed = it }
-        problem?.let { Text(it.wholeTimes(), color = Accent) }
-        Heading("While you sleep")
-        NightRows(a, state, setup = true)
+    fun hours(of: Suggestion, isIt: (Mode) -> Boolean) = state.modes.find(isIt)?.let { state.times(it) }?.find { !it.random && !it.always } ?: of.schedule("")
+    val had = remember { hours(Suggestion.SIMPLE) { it.isSimple } to hours(Suggestion.SLEEP) { it.isSleep } }
+    var day by remember { mutableStateOf(had.first) }
+    var night by remember { mutableStateOf(had.second) }
+    val before = state.hasDayAndNight
+    val wasOn = remember { (!before || had.first in state.schedules) to (!before || had.second in state.schedules) }
+    var byDay by remember { mutableStateOf(wasOn.first) }
+    var atNight by remember { mutableStateOf(wasOn.second) }
+    fun save() {
+        if (!before || day to night != had || byDay to atNight != wasOn) Repo.setUp { it, now, zone -> it.dayAndNight(day.takeIf { byDay }, night.takeIf { atNight }, now, zone) }
+        onNext()
     }
-    if (ask) Window("One OK from Android", "$NIGHT_ASK Then come back here.", { ask = false }) {
-        Button({ ask = false; Gray.openAccess(a) }, Modifier.fillMaxWidth()) { Text("Open settings") }
-        OutlinedButton({ ask = false; Repo.edit { it.copy(night = false, gray = false) }; save() }, Modifier.fillMaxWidth()) { Text("Leave ${if (state.night) "Do Not Disturb" else GRAY.lowercase()} off") }
+    val clash = state.modes.find { it.isSleep }?.takeIf { atNight }?.let { m -> state.clashes(night.copy(mode = m.id)).find { state.mode(it.mode).id != m.id } }
+    val problem = when {
+        !byDay && !atNight -> "Switch on at least one."
+        byDay && day.days.isEmpty() || atNight && night.days.isEmpty() -> "Pick at least one day."
+        byDay && day.from == day.to || atNight && night.from == night.to -> "Pick two different times."
+        clash != null -> "${state.mode(clash.mode).spoken} already runs then: ${clash.title()}. Change it first, under Modes."
+        else -> null
+    }
+    SetupPage(step, WHEN, "Start with something realistic. You can always change it, or add more simple times later.", onBack, "Next", ::save, ready = problem == null) {
+        Hours("During the day", byDay, { byDay = it }, day) { day = it }
+        Hours("At night", atNight, { atNight = it }, night) { night = it }
+        problem?.let { Text(it.wholeTimes(), color = Accent) }
+    }
+}
+
+@Composable
+private fun Hours(title: String, on: Boolean, onSwitch: (Boolean) -> Unit, s: Schedule, onChange: (Schedule) -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onSwitch), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        Switch(on, null)
+    }
+    if (!on) return@Column
+    Days(s.days) { onChange(s.copy(days = it)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TimeBox("From", s.from, Modifier.weight(1f)) { onChange(s.copy(from = it)) }
+        TimeBox("To", s.to, Modifier.weight(1f)) { onChange(s.copy(to = it)) }
     }
 }
 
 private enum class Off { CODE, TAG, NONE }
 
 @Composable
-private fun Unlock(a: MainActivity, step: Step, onBack: () -> Unit, onCode: () -> Unit) {
+private fun Unlock(a: MainActivity, state: State, step: Step, onBack: () -> Unit, onCode: () -> Unit) {
     var pick by rememberSaveable { mutableStateOf(if (a.hasNfc) null else Off.CODE) }
-    var place by rememberSaveable { mutableStateOf(Repo.codeName.takeIf { it in KEPT }) }
+    var place by rememberSaveable { mutableStateOf(if (Repo.newCode != null) Repo.codeName else "") }
+    val used = state.keys.map { it.name }.toSet()
     var what by remember { mutableStateOf(false) }
-    SetupPage(step, OFF_SWITCH, if (a.hasNfc) OFF_WHY else "$OFF_WHY $NO_NFC", onBack, "Next", {
+    SetupPage(step, if (used.isEmpty()) OFF_SWITCH else "Add another way to unlock", if (used.isNotEmpty()) "A tag or a code. Either one unlocks your phone." else if (a.hasNfc) OFF_WHY else "$OFF_WHY $NO_NFC", onBack, "Next", {
         a.message = null
-        if (pick == Off.CODE) { a.newCode(place!!); onCode() } else { a.place = place; a.startPairing() }
-    }, ready = place != null && (pick == Off.CODE || pick == Off.TAG)) {
+        if (pick == Off.CODE) { a.newCode(place.trim()); onCode() } else { a.place = place.trim(); a.startPairing() }
+    }, ready = place.isNotBlank() && place.trim() !in used && (pick == Off.CODE || pick == Off.TAG)) {
         a.message?.let { Text(it, color = Accent) }
         Choice(PRINT, CODE_IS, pick == Off.CODE) { pick = Off.CODE }
         if (a.hasNfc) {
@@ -243,7 +281,8 @@ private fun Unlock(a: MainActivity, step: Step, onBack: () -> Unit, onCode: () -
         }
         if (pick != Off.NONE) {
             Heading("Where will you keep it?")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { KEPT.forEach { FilterChip(place == it, { place = it }, { Text(it) }) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (KEPT - used).forEach { FilterChip(place == it, { place = it }, { Text(it) }) } }
+            OutlinedTextField(place, { place = it.take(24) }, Modifier.fillMaxWidth(), label = { Text("Or type your own") }, singleLine = true)
         }
     }
     if (what) TagSheet("Print a code for now", { what = false; pick = Off.CODE }) { what = false }
@@ -275,23 +314,29 @@ private fun Last(a: MainActivity, state: State, step: Step, onBack: () -> Unit, 
         if (!backup) StayOnRow(a, MUST)
         if (!quiet) NotificationsRow(a, MUST)
         Heading("Worth turning on")
-        ConnectRows(a, state, WORTH)
+        ConnectRows(a, state)
+        // On a Samsung phone, only this app and its home screen go dark until then.
+        var samsung by remember { mutableStateOf(false) }
+        val dark = state.modes.find { it.dark }
+        if (dark != null && remember(a.refresh) { Samsung.works && !Samsung.has(Samsung.Effect.DARK) }) Row2("Dark in all your apps", "One step left", "One step in Samsung's settings.", mark = WORTH) { samsung = true }
+        if (samsung && dark != null) SamsungStep(a, dark, Samsung.Effect.DARK) { samsung = false }
         Heading("If you like")
         LockButtonRow(a)
+        Text("Want a challenge? $APP can also lock at surprise times. Add them anytime under Modes.", Modifier.padding(top = 8.dp), color = Muted)
     }
 }
 
-/** The two ways to lock that need something to connect. The [mark] shows while one is off. */
+/** The two ways to lock that need something to connect. An orange mark shows while one is off. */
 @Composable
-fun ConnectRows(a: MainActivity, state: State, mark: Color? = null) {
+fun ConnectRows(a: MainActivity, state: State, drivingOnly: Boolean = false) {
     val (car, sound) = drivingLabel(state) to listeningLabel(state)
-    Row2("Driving", car, if (mark != null) "Your phone locks by itself in the car, and opens only maps and music." else "Locks by itself in the car.", mark = mark.takeIf { car != "On" }) { a.message = null; a.screen = Screen.DRIVING }
-    Row2(LISTEN, sound, "Locks while they're connected.", mark = mark.takeIf { sound != "On" }) { a.message = null; a.screen = Screen.LISTENING }
+    Row2("Driving", car, if (!drivingOnly) "Your phone locks by itself in the car, and opens only maps and music." else "Locks by itself in the car.", mark = WORTH.takeIf { car != "On" }) { a.message = null; a.screen = Screen.DRIVING }
+    Row2(LISTEN, sound, "Locks while they're connected.", mark = WORTH.takeIf { sound != "On" && !drivingOnly }) { a.message = null; a.screen = Screen.LISTENING }
 }
 
 @Composable
 fun IslandRow(state: State) = SwitchRow(
-    ISLAND, "Turn your home screen into a peaceful island. While you're locked, it shows only the time and the apps you allow.", state.islandHome,
+    ISLAND, "While locked, only the time and your apps.", state.islandHome,
 ) { on -> Repo.edit { it.copy(islandHome = on) } }
 
 @Composable

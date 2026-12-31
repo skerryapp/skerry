@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="code" path="code/" />
     <cache-path name="report" path="report/" />
+    <cache-path name="routine" path="routine/" />
 </paths>

@@ -49,10 +49,8 @@ class SimplePhoneTest {
     }
 
     @Test fun yourWakingHoursMakeRoomForTheRest() {
-        val hours = both.copy(schedules = listOf(sleep.copy(from = 23 * 60, to = 7 * 60))).suggested(Suggestion.SIMPLE, FIRST_MODE)
-        assertEquals("from the end of Sleep to its start", 7 * 60 to 23 * 60, hours.from to hours.to)
         val work = Suggestion.WORK.schedule("w")
-        val day = base.copy(modes = both.modes + Mode("w", "Work", setOf("mail")), schedules = listOf(Suggestion.SIMPLE.schedule(FIRST_MODE), sleep, work))
+        val day = base.copy(modes = both.modes + Mode("w", "Work", setOf("mail")), schedules = listOf(Suggestion.SIMPLE.schedule(FIRST_MODE).copy(days = DayOfWeek.entries.toSet(), from = 8 * 60, to = 22 * 60), sleep, work))
         assertNull(day.problem(day.schedules[0])); assertNull(day.problem(work)); assertNotNull("not twice itself", day.problem(day.schedules[0].copy(id = "2")))
         fun line(t: String, s: State = day) = s.reconcile(at("2026-12-21T$t"), utc).lockLine
         assertEquals("Locked in Daytime mode, then Work mode at 09:00.", line("08:30"))
@@ -137,11 +135,11 @@ class SimplePhoneTest {
     }
 
     @Test fun nightIsQuietAndGrayButTheDayIsNot() {
-        val s = both.copy(night = true, nightCalls = Callers.CONTACTS, gray = true)
-        assertEquals(s, State.fromJson(s.toJson())); assertFalse("off by itself", State.fromJson(org.json.JSONObject(base.toJson()).apply { remove("night"); remove("nightCalls") }.toString()).night)
+        val s = both.copy(nightCalls = Callers.CONTACTS).run { copy(modes = modes.map { if (it.isSleep) it.copy(quiet = true, gray = true) else it }) }
+        assertEquals(s, State.fromJson(s.toJson())); assertFalse("off by itself", State.fromJson(org.json.JSONObject(base.toJson()).apply { remove("nightCalls") }.toString()).modes.any { it.quiet })
         assertFalse(s.reconcile(at("2026-12-21T12:00"), utc).grayNow)
-        val night = s.reconcile(at("2026-12-21T23:00"), utc); assertTrue(night.grayNow); assertNotNull(night.asleep(at("2026-12-21T23:00"), utc))
-        val pause = night.unlockForNow(at("2026-12-21T23:00")); assertFalse(pause.grayNow); assertNotNull("still quiet", pause.asleep(at("2026-12-21T23:01"), utc))
+        val night = s.reconcile(at("2026-12-21T23:00"), utc); assertTrue(night.grayNow); assertTrue(night.quietNow(at("2026-12-21T23:00"), utc))
+        val pause = night.unlockForNow(at("2026-12-21T23:00")); assertFalse(pause.grayNow); assertTrue("still quiet", pause.quietNow(at("2026-12-21T23:01"), utc))
         for (who in Callers.entries) Night.policy(who).run {
             val yes = android.service.notification.ZenPolicy.STATE_ALLOW; val no = android.service.notification.ZenPolicy.STATE_DISALLOW
             assertEquals(yes, priorityCategoryAlarms); assertEquals(yes, priorityCategoryMedia); assertEquals(no, priorityCategoryMessages)
@@ -219,4 +217,32 @@ class SimplePhoneTest {
         assertEquals("Sleep mode starts at 22:00. End by then, or change Sleep mode first.", says(18, 23)?.replace('\u00a0', ' ')?.replace("\u2060", ""))
         assertTrue(says(23, 5)!!.contains("Pick other hours"))
     }
+
+    /** At 9:35 for an hour, and Daytime starts at 10:00. */
+    @Test fun aLockThatRunsIntoAModeSaysWhenItReallyEnds() {
+        fun hours(up: Int, bed: Int, from: Int, to: Int) = base.dayAndNight(Suggestion.SIMPLE.schedule("").copy(from = up, to = bed), Suggestion.SLEEP.schedule("").copy(from = from, to = to), at("2026-12-20T12:00"), utc)
+        val s = hours(600, 960, 1320, 480); val now = at("2026-12-21T09:35")
+        assertEquals("Daytime mode starts at 10:00, so your phone stays locked until 16:00.", s.runsInto(FIRST_MODE, 60, now, utc))
+        assertNull("over before", s.runsInto(FIRST_MODE, 15, now, utc))
+        assertEquals("it does", at("2026-12-21T16:00"), s.tryLock(true, now, utc, FIRST_MODE, now + 3_600_000).first.reconcile(now + 3_600_000, utc).reasons.single().until)
+        assertEquals("straight on into the next", "Sleep mode starts at 22:00, so your phone stays locked until tomorrow at 08:00.", s.runsInto(FIRST_MODE, 60, at("2026-12-21T21:30"), utc))
+        assertNotNull("Daytime right after Sleep", hours(480, 1320, 1320, 480).runsInto(FIRST_MODE, 60, at("2026-12-20T21:30"), utc))
+        val secret = s.copy(schedules = s.schedules + surprise(FIRST_MODE).copy(id = "r", days = DayOfWeek.entries.toSet(), from = 0, to = 1439, total = 700, longest = 300))
+        assertNull("no surprise is given away", secret.runsInto(FIRST_MODE, 15, now, utc)); assertEquals(s.runsInto(FIRST_MODE, 60, now, utc), secret.runsInto(FIRST_MODE, 60, now, utc))
+    }
+
+    @Test fun theSetupTakesDaysAndHoursOfBoth() {
+        val now = at("2026-12-21T12:00")
+        val day = Suggestion.SIMPLE.schedule(""); val night = Suggestion.SLEEP.schedule("")
+        assertEquals(9 * 60 to 17 * 60, day.from to day.to); assertEquals(5, day.days.size); assertEquals(7, night.days.size)
+        val s = base.dayAndNight(day, night, now, utc)
+        assertTrue(s.hasDayAndNight); assertTrue(s.reconcile(at("2026-12-26T12:00"), utc).reasons.isEmpty()); assertTrue(s.modes.first { it.isSleep }.quiet)
+        val only = s.dayAndNight(null, night, now, utc)
+        assertEquals("only at night", 1, only.schedules.size); assertEquals(2, only.modes.size); assertTrue(only.hasDayAndNight)
+        val own = Schedule("o", setOf(DayOfWeek.MONDAY), 600, 660, mode = "w")
+        assertTrue("other modes keep theirs", own in s.copy(modes = s.modes + Mode("w", "Work"), schedules = s.schedules + own).dayAndNight(day, night, now, utc).schedules)
+    }
 }
+
+/** Every day, from getting up to going to bed and back. */
+fun State.dayAndNight(up: Int, bed: Int, now: Long, zone: java.time.ZoneId) = dayAndNight(Suggestion.SIMPLE.schedule("").copy(days = DayOfWeek.entries.toSet(), from = up, to = bed), Suggestion.SLEEP.schedule("").copy(from = bed, to = up), now, zone)

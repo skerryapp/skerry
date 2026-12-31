@@ -58,7 +58,8 @@ fun Modes(a: MainActivity, state: State) = Column(
     }
     Plans(a, state)
     MoreModes(a, state)
-    ConnectRows(a, state)
+    // Safer driving matters most, so only that one asks for attention.
+    ConnectRows(a, state, drivingOnly = true)
 }
 
 /** When a mode locks, in a few short lines. */
@@ -132,6 +133,6 @@ fun DeleteMode(mode: Mode, state: State, onClose: () -> Unit, onDelete: () -> Un
 @Composable
 fun Everything(a: MainActivity, state: State) = Column(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
     Text("Only your Always On apps open", style = MaterialTheme.typography.titleLarge)
-    Text("For a little while, it's just you and your island. You're never cut off: phone calls, your phone's alarm clock and your camera work too.")
+    Text("For a little while, it's just you. You're never cut off: phone calls, your phone's alarm clock and your camera work too.")
     Text("All other apps are blocked, also ones you install later, so there's nothing to choose here.", color = Muted)
 }

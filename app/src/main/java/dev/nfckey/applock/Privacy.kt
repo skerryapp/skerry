@@ -11,7 +11,7 @@ private const val APP = BuildConfig.APP_NAME
 val PRIVACY = listOf(
     "" to "$APP is an app that blocks other apps on your phone while your phone is locked with it. It collects no data. It has no accounts, no ads and no trackers, and it doesn't have permission to use the internet.",
     "What stays on your phone" to "• Your setup: your modes, their times, one-time plans, the apps you choose, any things to do you write down, and any daily time limits.\n" +
-        "• Your tags and QR codes, so that $APP recognizes them.\n" +
+        "• Your tags and QR codes, so that $APP recognizes them. On an empty tag, $APP can write its own name if you say yes, and nothing else.\n" +
         "• The car, headphones and speakers you pick.\n" +
         "• When your phone was locked, unlocked or on a break, and in which mode, for the Activity tab.\n" +
         "• If you use the pause before apps: when it came up, for which app, and what you chose.\n" +
@@ -29,7 +29,7 @@ val PRIVACY = listOf(
     "The waiting list on our website" to "If you join it, we get the email address you type and anything else you fill in. We use that only to tell you about $APP on Google Play or to invite you to test it, and then delete it. The form is run by Tally (tally.so), which stores the answers in the EU. To be taken off the list sooner, write to us.",
     "Deleting your data" to "$APP keeps it until you delete it. Uninstall $APP, or clear its storage in your phone's settings, and everything it saved on your phone is gone. Files you saved elsewhere are yours to delete. To have an email deleted, write to us.",
     "Contact" to CONTACT,
-    "Last updated" to "28 December 2026",
+    "Last updated" to "31 December 2026",
 )
 
 @Composable

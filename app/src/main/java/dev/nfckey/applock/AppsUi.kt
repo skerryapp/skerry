@@ -124,7 +124,7 @@ fun ModeApps(state: State, mode: Mode, intro: @Composable () -> Unit) {
 /** Daytime or Sleep, if you deleted it, and a mode of your own. Tapping one never locks anything: it's set up first. */
 @Composable
 fun MoreModes(a: MainActivity, state: State) {
-    val all = remember(state.modes, state.schedules) { state.suggestions().map { it to state.suggested(it, "") } }
+    val all = remember(state.modes, state.schedules) { state.suggestions().map { it to it.schedule("") } }
     all.forEach { (s, times) -> ModeRow(s.title, s.about, times.title(), "Add") { a.addMode(s) } }
     Heading("Add more, if you like")
     Row2("Your own mode", "Add", "Such as workdays, weekends or a run.") { a.ownName = ""; a.screen = Screen.NAME }

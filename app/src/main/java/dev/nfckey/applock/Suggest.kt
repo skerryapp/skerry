@@ -18,7 +18,7 @@ import org.xmlpull.v1.XmlPullParser
 
 /** Ready-made modes. Picking one never locks anything: its schedule still has to be set up and finished. Driving and Headphones are built in instead: see [State.builtIn]. */
 enum class Suggestion(val title: String, val about: String, private val days: Set<DayOfWeek>, private val from: Int, private val to: Int, private val total: Int = 0, private val longest: Int = 45, /** Older ones aren't offered anymore. Whoever has one keeps it. */ val offered: Boolean = true) {
-    SIMPLE("Daytime", "The apps you need while you're up.", DayOfWeek.entries.toSet(), 8 * 60, 22 * 60),
+    SIMPLE("Daytime", "The apps you need while you're up.", DayOfWeek.entries.take(5).toSet(), 9 * 60, 17 * 60),
     SLEEP("Sleep", "The few apps you need at night.", DayOfWeek.entries.toSet(), 22 * 60, 8 * 60),
     FAMILY("Family", "Time together, without your phone in the way.", setOf(DayOfWeek.SUNDAY), 9 * 60, 16 * 60, offered = false),
     MORNING("Morning", "Start your day before your phone does.", DayOfWeek.entries.toSet(), 8 * 60, 9 * 60, offered = false),
@@ -30,12 +30,6 @@ enum class Suggestion(val title: String, val about: String, private val days: Se
     fun schedule(mode: String) = Schedule(UUID.randomUUID().toString(), days, from, to, total, longest, Random.nextLong(), mode)
 }
 
-/** Daytime fills the time you're awake. */
-fun State.suggested(s: Suggestion, mode: String): Schedule {
-    val sleep = schedules.find { it.once == null && !it.random && !it.always && mode(it.mode).isSleep }
-    return s.schedule(mode).let { if (s == Suggestion.SIMPLE && sleep != null) it.copy(from = sleep.to, to = sleep.from) else it }
-}
-
 /** Daytime, when it's all there is. It can't be deleted then, as it would come right back: see [orSimple]. */
 fun State.onlySimple(mode: Mode) = modes.size == 1 && mode.isSimple
 
@@ -44,18 +38,19 @@ fun State.orSimple() = if (noMode) copy(modes = listOf(Mode(FIRST_MODE, Suggesti
 
 /** What the setup asks about: Daytime and Sleep, whichever isn't there yet. */
 fun State.withDayAndNight() = listOf(Suggestion.SIMPLE to Mode::isSimple, Suggestion.SLEEP to Mode::isSleep).fold(orSimple()) { s, (made, isIt) ->
-    if (s.modes.any(isIt)) s else s.copy(modes = s.modes + Mode(UUID.randomUUID().toString(), made.title, suggestion = made.name))
+    if (s.modes.any(isIt)) s else s.copy(modes = s.modes + Mode(UUID.randomUUID().toString(), made.title, suggestion = made.name).asMade())
 }
 
-/** Whether both have their hours, so that there is nothing left for the setup to ask about them. */
-val State.hasDayAndNight get() = listOf(Mode::isSimple, Mode::isSleep).all { isIt -> modes.any { isIt(it) && times(it).isNotEmpty() } }
+/** A new Sleep starts out quiet and dark. */
+private fun Mode.asMade() = if (isSleep) copy(quiet = true, dark = true) else this
 
-/** What the setup makes of two times: Daytime from [up] to [bed], and Sleep for the rest. */
-fun State.dayAndNight(up: Int, bed: Int, now: Long, zone: ZoneId): State = withDayAndNight().run {
-    val day = modes.first { it.isSimple }
-    val night = modes.first { it.isSleep }
-    copy(schedules = schedules.filter { it.once != null || mode(it.mode).id !in setOf(day.id, night.id) })
-        .saveSchedule(Suggestion.SIMPLE.schedule(day.id).copy(from = up, to = bed), now, zone).saveSchedule(Suggestion.SLEEP.schedule(night.id).copy(from = bed, to = up), now, zone)
+/** Whether both are there and at least one has its hours, so that there is nothing left for the setup to ask about them. */
+val State.hasDayAndNight get() = modes.any { it.isSimple } && modes.any { it.isSleep } && modes.any { (it.isSimple || it.isSleep) && times(it).isNotEmpty() }
+
+/** What the setup makes of its two answers: the hours of Daytime and of Sleep, or null for one that doesn't lock by itself. */
+fun State.dayAndNight(day: Schedule?, night: Schedule?, now: Long, zone: ZoneId): State = withDayAndNight().run {
+    val both = listOf(modes.first { it.isSimple }.id to day, modes.first { it.isSleep }.id to night)
+    both.fold(copy(schedules = schedules.filter { it.once != null || both.none { (id, _) -> mode(it.mode).id == id } })) { s, (id, hours) -> if (hours == null) s else s.saveSchedule(hours.copy(mode = id), now, zone) }
 }
 
 /** Saves times you changed. Where Daytime fitted right around Sleep, it still does: a new bedtime is also when the day ends. */
@@ -91,7 +86,7 @@ const val OWN = "OWN"
 fun State.nameFree(name: String) = name.isNotBlank() && ((if (noMode) emptyList() else modes) + builtIn).none { it.name.equals(name.trim(), true) }
 
 /** What a new schedule starts from: the mode's own suggested times, or else weekdays from 9 to 5. */
-fun State.startSchedule(mode: String) = this.mode(mode).madeFrom()?.let { suggested(it, mode) } ?: Suggestion.WORK.schedule(mode)
+fun State.startSchedule(mode: String) = this.mode(mode).madeFrom()?.schedule(mode) ?: Suggestion.WORK.schedule(mode)
 
 /** What "Add another time" starts from: the days that are still free, which are none if the mode locks every day. */
 fun State.anotherTime(mode: String) = startSchedule(mode).let { s -> s.copy(days = s.days.filter { clashes(s.copy(days = setOf(it))).isEmpty() }.toSet().ifEmpty { DayOfWeek.entries.filter { clashes(s.copy(days = setOf(it))).isEmpty() }.toSet() }) }
@@ -127,7 +122,7 @@ fun Mode.suggests(app: Entry) = when {
 fun State.addMode(suggestion: Suggestion?, id: String, name: String = ""): State {
     val others = if (noMode) emptyList() else modes
     val names = suggestion?.let { s -> sequenceOf(s.title) + generateSequence(2) { it + 1 }.map { "${s.title} $it" } } ?: sequenceOf(capital(name.trim()))
-    val mode = Mode(if (noMode) FIRST_MODE else id, names.first { n -> suggestion == null || others.none { it.name == n } }, suggestion = suggestion?.name ?: OWN, draft = true)
+    val mode = Mode(if (noMode) FIRST_MODE else id, names.first { n -> suggestion == null || others.none { it.name == n } }, suggestion = suggestion?.name ?: OWN, draft = true).asMade()
     return copy(modes = others + mode)
 }
 

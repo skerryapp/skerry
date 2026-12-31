@@ -42,7 +42,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-const val ISLAND = "Island home screen"
+const val ISLAND = "Simple home screen"
 
 /** Sits over the home screen while locked: the time and the apps you allowed, nothing else. The home app itself is not touched. */
 class IslandActivity : NfcActivity() {
@@ -117,7 +117,7 @@ private fun Island(note: String?, state: State, open: Boolean, onOther: (Boolean
             item {
                 Column(Modifier.onSizeChanged { top = it.height }) {
                     Spacer(Modifier.height(64.dp))
-                    Text(clock(now.hour * 60 + now.minute), fontSize = 64.sp, lineHeight = 72.sp, fontWeight = FontWeight.Light)
+                    Text(clock(now.hour * 60 + now.minute), Modifier.clickable(onClickLabel = "Open the clock") { Repo.clockApp()?.let(onOpen) }, fontSize = 64.sp, lineHeight = 72.sp, fontWeight = FontWeight.Light)
                     Text(now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), color = Muted)
                     Text(note ?: state.lockLine.wholeTimes(), Modifier.padding(top = 8.dp), color = Accent)
                     state.islandNote?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted) }

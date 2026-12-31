@@ -30,6 +30,26 @@ fun State.habit(mode: Mode, minutes: Int, now: Long, zone: ZoneId): Schedule? {
     return s.takeIf { minutes < LONGEST && clashes(it).isEmpty() }
 }
 
+/**
+ * A lock by hand can run into the hours of a mode, and then it's not over when you'd think. Null if that doesn't happen.
+ * Surprise times are left out, so that nothing gives them away.
+ */
+fun State.runsInto(mode: String, minutes: Int, now: Long, zone: ZoneId): String? {
+    val end = now + minutes * 60_000L
+    val (next, at) = nextFixed(now, zone)?.takeIf { it.second <= end } ?: return null
+    var s = copy(schedules = schedules.filter { !it.random }).tryLock(true, now, zone, mode, end).first.reconcile(end, zone)
+    var until: Long? = end
+    // One mode can go straight on into the next.
+    while (s.locked && until != null && until < now + 2 * LONGEST * 60_000L) {
+        val ends = s.reasons.map { it.until }
+        until = if (null in ends) null else ends.filterNotNull().max()
+        if (until != null) s = s.reconcile(until, zone)
+    }
+    if (until == end) return null
+    val stays = if (until == null || s.locked) "until you unlock it" else "until ${startsAt(now, until).removePrefix("at ").removePrefix("on ")}"
+    return "${next.spoken} starts ${startsAt(now, at)}, so your phone stays locked $stays.".wholeTimes()
+}
+
 /** Which mode, and for how long. What you chose last time is filled in. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,7 +84,9 @@ fun LockSheet(a: MainActivity, state: State) {
                 FilterChip(minutes == null, { minutes = null }, { Text("Until I unlock") })
             }
             Text((if (mode.allowed.isEmpty()) "Only your Always On apps will open." else "${mode.name} and Always On apps will open.") + " Calls, alarms and your camera still work.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-            state.nextTimed(SteadyClock.now(), Repo.zone())?.let { (next, at) ->
+            val into = minutes?.let { state.runsInto(mode.id, it, SteadyClock.now(), Repo.zone()) }
+            if (into != null) Text(into, color = Accent)
+            else state.nextTimed(SteadyClock.now(), Repo.zone())?.let { (next, at) ->
                 if (minutes.let { it == null || SteadyClock.now() + it * 60_000L > at }) Text("${next.spoken} takes over ${startsAt(SteadyClock.now(), at)}.".wholeTimes(), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
             Button({ minutes?.let { state.habit(mode, it, SteadyClock.now(), Repo.zone()) }.let { if (it == null) lock() else offer = it } }, Modifier.fillMaxWidth()) {

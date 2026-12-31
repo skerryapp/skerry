@@ -1,14 +1,22 @@
 package dev.nfckey.applock
 
 /** The newest version in [NEWS]. A test fails when it's forgotten in a new one. */
-const val NEWS_FOR = 39
+const val NEWS_FOR = 41
 
 /** What changed in each version, for people who update. Shown once, so keep it short, and start with what they'll notice. */
 val NEWS = mapOf(
     NEWS_FOR to listOf(
+        "Any mode can now turn on $QUIET, a dark screen${if (Gray.possible) " or black and white" else ""}. See \"While it's on\", on the mode's page.",
+        "Locking by hand? If your time runs into a mode, you now see until when your phone stays locked.",
+        "Going away? \"Pause for a bit\" is now right below a mode's times.",
+        "Joining a Wi-Fi network with a password should work during a lock on more phones.",
+        "Does your phone ask which app to use when you tap your tag? Remove the tag and add it again: ${BuildConfig.APP_NAME} can then write its name on it.",
+        "Tap the time on the home screen to open your clock. Apps that find a lost phone always work.",
+    ),
+    39 to listOf(
         "New: Daytime, for the hours you're up. Add it under Modes, and tick the apps you need, such as maps and messages.",
         "Phone and Camera always work now. They're on your home screen with the apps you ticked for that mode, and the rest is under \"Always On\".",
-        "Sleep can turn on Do Not Disturb and a dark screen${if (Gray.possible) ", and black and white moved there from $EXTRAS" else ""}.",
+        "Sleep can turn on Do Not Disturb and a dark screen.",
         "\"$LOCK_NOW\" on the Lock tab, and a tab for Settings.",
         "Something wrong? \"$REPORT\", in the Help tab.",
         "${Ideas.ALL.size} ideas in \"$PAUSE\", and blocking starts again by itself if ${BuildConfig.APP_NAME} ever stops.",

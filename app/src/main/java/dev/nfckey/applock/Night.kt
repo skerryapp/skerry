@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** Whose calls still ring at night. */
+/** Whose calls still ring during Do Not Disturb. */
 enum class Callers(val title: String, val people: Int) {
     FAVORITES("Favorite contacts", ZenPolicy.PEOPLE_TYPE_STARRED),
     CONTACTS("All contacts", ZenPolicy.PEOPLE_TYPE_CONTACTS),
@@ -22,14 +22,14 @@ enum class Callers(val title: String, val people: Int) {
     NOBODY("Nobody", ZenPolicy.PEOPLE_TYPE_NONE),
 }
 
-/** Do Not Disturb while Sleep is on, through a rule of this app's own. Your phone's own Do Not Disturb settings stay as they are. */
+/** Do Not Disturb while a mode with it is on, through a rule of this app's own. Your phone's own Do Not Disturb settings stay as they are. */
 object Night {
     private const val ABOUT = "night"
     /** The last thing Android was told, since this is called often. Null when that didn't work, or after a restart. */
     private var now: Boolean? = null
 
     fun set(context: Context, state: State) {
-        val on = state.night && state.asleep(SteadyClock.now(), Repo.zone()) != null
+        val on = state.quietNow(SteadyClock.now(), Repo.zone())
         if (now == on || !Gray.allowed(context)) return
         val id = Gray.rule(context, ABOUT)
         // Never used, so there is nothing to switch off.
@@ -45,7 +45,7 @@ object Night {
 
     private fun add(context: Context, who: Callers) = Gray.manager(context).addAutomaticZenRule(
         AutomaticZenRule(
-            "${BuildConfig.APP_NAME}: Sleep", null, ComponentName(context, MainActivity::class.java), Gray.about(context, ABOUT), policy(who), NotificationManager.INTERRUPTION_FILTER_PRIORITY, true,
+            "${BuildConfig.APP_NAME}: Do Not Disturb", null, ComponentName(context, MainActivity::class.java), Gray.about(context, ABOUT), policy(who), NotificationManager.INTERRUPTION_FILTER_PRIORITY, true,
         )
     )
 
@@ -55,38 +55,57 @@ object Night {
 
 val NIGHT_ASK = "Android asks you to allow this once. Find ${BuildConfig.APP_NAME} in the list and switch it on. ${BuildConfig.APP_NAME} doesn't see who calls you."
 
-/** On the page of Sleep, and in the [setup], which asks for Android's permission on the way to its next page. */
+/** Whether something of this mode waits for Do Not Disturb access. */
+val Mode.asksAndroid get() = quiet || gray && Gray.possible
+
+/** What else a mode does: on its own page, and for Sleep also in the [setup], which asks for Android's permission on the way to its next page. */
 @Composable
-fun NightRows(a: MainActivity, state: State, setup: Boolean = false) {
+fun WhileOn(a: MainActivity, state: State, mode: Mode, setup: Boolean = false) {
     val allowed = remember(a.refresh) { Gray.allowed(a) }
-    var ask by remember { mutableStateOf(false) }
+    val routines = remember(a.refresh) { Samsung.works }
+    var ask by remember { mutableStateOf<String?>(null) }
     var who by remember { mutableStateOf(false) }
-    fun change(edit: (State) -> State) { Night.forget(a); Repo.edit(edit); Night.set(a, Repo.state.value) }
-    SwitchRow("Do Not Disturb", if (setup) "Your favorite contacts can still call. Alarms still ring." else "No sounds from calls or messages. Alarms still ring.", state.night && (allowed || setup)) { on ->
-        change { it.copy(night = on) }
-        if (on && !allowed && !setup) ask = true
+    var step by remember { mutableStateOf<Samsung.Effect?>(null) }
+    fun change(edit: (Mode) -> Mode) = Repo.edit { it.editMode(mode.id, edit) }
+    SwitchRow(QUIET, if (state.nightCalls == Callers.NOBODY) "Nobody can call. Alarms still ring." else "${state.nightCalls.title} can still call.", mode.quiet && (allowed || setup)) { on ->
+        change { it.copy(quiet = on) }
+        if (on && !allowed && !setup) ask = QUIET
     }
-    if (state.night && allowed && !setup) Row2("Who can still call", state.nightCalls.title) { who = true }
-    var dark by remember { mutableStateOf(Repo.darkSleep) }
-    SwitchRow("Dark screen", "Easier on your eyes at night.", dark) { dark = it; Repo.darkSleep = it }
-    if (Gray.possible && setup) SwitchRow(GRAY, "No colors on your whole phone.", state.gray) { on -> Repo.edit { it.copy(gray = on) } }
-    else if (Gray.possible) GrayRow(a, state)
-    if (ask) Window("Do Not Disturb", NIGHT_ASK, { ask = false }) {
-        Button({ ask = false; Gray.openAccess(a) }, Modifier.fillMaxWidth()) { Text("Open settings") }
-        OutlinedButton({ ask = false }, Modifier.fillMaxWidth()) { Text("Not now") }
+    if (mode.quiet && allowed && !setup) Row2("Who can still call", state.nightCalls.title) { who = true }
+    SwitchRow(DARK, "Easier on your eyes.", mode.dark) { on ->
+        change { it.copy(dark = on) }
+        if (on && routines && !setup && !Samsung.has(Samsung.Effect.DARK)) step = Samsung.Effect.DARK
     }
+    // Until then only this app and its home screen go dark.
+    if (mode.dark && routines && !setup && !Samsung.has(Samsung.Effect.DARK)) Row2("Dark in all your apps", "One step left", "One step in Samsung's settings.", mark = WORTH) { step = Samsung.Effect.DARK }
+    if (Gray.possible || routines && !setup) {
+        val ready = if (routines) Samsung.has(Samsung.Effect.GRAY) else allowed || setup
+        SwitchRow(GRAY, "No colors on your whole phone.", mode.gray && ready) { on ->
+            if (on && routines && !ready) step = Samsung.Effect.GRAY
+            else { change { it.copy(gray = on) }; if (on && !ready) ask = GRAY }
+        }
+        if (mode.gray && ready && !setup) TryGray(a)
+    }
+    step?.let { SamsungStep(a, mode, it) { step = null } }
+    ask?.let { what ->
+        Window(what, NIGHT_ASK, { ask = null }) {
+            Button({ ask = null; Gray.openAccess(a) }, Modifier.fillMaxWidth()) { Text("Open settings") }
+            OutlinedButton({ ask = null }, Modifier.fillMaxWidth()) { Text("Not now") }
+        }
+    }
+    fun pick(c: Callers) { Night.forget(a); Repo.edit { it.copy(nightCalls = c) }; Night.set(a, Repo.state.value) }
     if (who) AlertDialog(
         onDismissRequest = { who = false },
         title = { Text("Who can still call?") },
         text = {
             Column {
                 Callers.entries.forEach { c ->
-                    Row(Modifier.fillMaxWidth().clickable { change { it.copy(nightCalls = c) } }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(c == state.nightCalls, { change { it.copy(nightCalls = c) } })
+                    Row(Modifier.fillMaxWidth().clickable { pick(c) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(c == state.nightCalls, { pick(c) })
                         Text(c.title)
                     }
                 }
-                Text(if (state.nightCalls == Callers.NOBODY) "Not even in an emergency." else "Someone who calls twice within 15 minutes also gets through.", Modifier.padding(top = 8.dp), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text((if (state.nightCalls == Callers.NOBODY) "Not even in an emergency." else "Someone who calls twice within 15 minutes also gets through.") + " This counts for all your modes.", Modifier.padding(top = 8.dp), color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
         },
         confirmButton = { TextButton({ who = false }) { Text("OK") } },

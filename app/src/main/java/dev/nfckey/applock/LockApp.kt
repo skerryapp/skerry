@@ -56,7 +56,6 @@ object Repo {
         guide = prefs.getBoolean("guide", false)
         guideAgain = prefs.getBoolean("guideAgain", false)
         askStart = prefs.getBoolean("askStart", false)
-        if (!prefs.contains("state")) prefs.edit { putBoolean("darkSleep", true) }
         // Only a fresh install gets the welcome screen, not an update.
         if (!prefs.contains("welcomed")) welcomed = prefs.contains("state")
         // Up to 0.24 nobody was asked. Whoever has blocking on in an older version keeps it.
@@ -66,9 +65,12 @@ object Repo {
         flow.value = prefs.getString("state", null)?.let { saved ->
             // Whatever an update changed is saved at once: later on, more apps may be installed.
             State.fromJson(saved).openLists(::apps).also { s -> s.toJson().let { if (it != saved) prefs.edit(commit = true) { putString("state", it) } } }
-        } ?: State(drivingOffUntil = FOREVER, night = true).orSimple().let { s -> s.editMode(FIRST_MODE) { it.copy(allowed = essentials()) } } // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
-        // Up to 0.31 the camera was in these lists.
-        cameraApp()?.let { pkg -> flow.value = flow.value.unlisted(pkg) }
+        } ?: State(drivingOffUntil = FOREVER).orSimple().let { s -> s.editMode(FIRST_MODE) { it.copy(allowed = essentials()) } } // Nothing locks by itself until it's turned on. Up to 0.26 driving was on from the start, and there it stays as it was.
+        // Up to 0.32 the dark screen was for Sleep alone, and written down here.
+        if (prefs.getBoolean("darkSleep", false)) flow.value = flow.value.run { copy(modes = modes.map { if (it.isSleep) it.copy(dark = true) else it }) }
+        if (prefs.contains("darkSleep")) prefs.edit(commit = true) { putString("state", flow.value.toJson()); remove("darkSleep") }
+        // Up to 0.31 the camera was in these lists, and up to 0.32 the apps that find a phone.
+        (listOfNotNull(cameraApp()) + FINDERS).forEach { pkg -> flow.value = flow.value.unlisted(pkg) }
         // Up to 0.27 the modes weren't written down, so this is where counting them starts.
         File(app.filesDir, Usage.MODES).let { file ->
             val line = modeLine(flow.value, SteadyClock.now())
@@ -79,7 +81,7 @@ object Repo {
         showLook()
         dropCodes()
         QrCode.forget(app)
-        Gray.tidy(app)
+        if (flow.value.modes.any { it.dark || it.gray }) Samsung.look(app)
         Gray.set(app, flow.value.grayNow)
         Night.set(app, flow.value)
         Dark.set(app, flow.value)
@@ -138,19 +140,10 @@ object Repo {
             showLook()
         }
 
-    /** Whether the screen goes dark while Sleep is on. Whoever updates keeps what they had. */
-    var darkSleep: Boolean
-        get() = prefs.getBoolean("darkSleep", false)
-        set(value) {
-            prefs.edit { putBoolean("darkSleep", value) }
-            showLook()
-            if (value) Dark.set(app, flow.value) else Dark.forget(app)
-        }
-
-    /** The colors in use: the ones you chose, except for [darkSleep]. */
+    /** The colors in use: the ones you chose, unless a mode with a dark screen is on. */
     private var shown: Look? = null
     private fun showLook() {
-        val now = if (darkSleep && flow.value.asleep(SteadyClock.now(), zone()) != null) Look.DARK else look
+        val now = if (flow.value.darkNow(SteadyClock.now(), zone())) Look.DARK else look
         if (now == shown) return
         shown = now
         app.getSystemService(UiModeManager::class.java).setApplicationNightMode(now.mode)
@@ -254,7 +247,12 @@ object Repo {
         endedSession(flow.value, next, now)?.let { File(app.filesDir, Usage.HISTORY).appendText("$it\n") }
         modeChange(flow.value, next, now)?.let { File(app.filesDir, Usage.MODES).appendText("$it\n") }
         lockEvent(flow.value, next, now)?.let { File(app.filesDir, Usage.EVENTS).appendText("$it\n") }
+        val had = flow.value.modes
         flow.value = next
+        // Once no mode uses it anymore, it leaves Android's own list too.
+        if (had.any { it.quiet } && next.modes.none { it.quiet }) Night.forget(app)
+        if (had.any { it.dark } && next.modes.none { it.dark }) Dark.forget(app)
+        if (had.any { it.gray } && next.modes.none { it.gray }) Gray.forget(app)
         showLook()
         Gray.set(app, next.grayNow)
         Night.set(app, next)
@@ -309,6 +307,27 @@ object Repo {
     var trouble: String
         get() = prefs.getString("trouble", null).orEmpty()
         set(value) = prefs.edit { putString("trouble", value) }
+
+    /** What Samsung's screen was opened for: a mode, and one of [Samsung.Effect]. */
+    private var routineFor: String?
+        get() = prefs.getString("routineFor", null)
+        set(value) = prefs.edit { putString("routineFor", value) }
+    fun awaitRoutine(mode: String, effect: Samsung.Effect) { routineFor = "${effect.name} $mode" }
+
+    /** Routines are saved and deleted in Samsung's own app, so see what is there now. One that was just saved is switched on. */
+    fun lookForRoutines() {
+        if (!Samsung.phone) return
+        val before = Samsung.Effect.entries.filter(Samsung::has)
+        Samsung.look(app)
+        if (Samsung.Effect.entries.filter(Samsung::has) != before) { Gray.again(); Dark.again() }
+        routineFor?.let { asked ->
+            routineFor = null
+            val effect = Samsung.Effect.valueOf(asked.substringBefore(' '))
+            if (Samsung.has(effect)) edit { s -> s.editMode(asked.substringAfter(' ')) { if (effect == Samsung.Effect.GRAY) it.copy(gray = true) else it.copy(dark = true) } }
+        }
+        Gray.set(app, flow.value.grayNow)
+        Dark.set(app, flow.value)
+    }
 
     /** Whether the warning about a stopped blocker has been shown since it last ran. */
     var warned: Boolean
@@ -392,7 +411,7 @@ object Repo {
             .split(':').any { ComponentName.unflattenFromString(it) == me }
     }
 
-    fun blocks(pkg: String?) = pkg != null && flow.value.locked && pkg != app.packageName && pkg !in flow.value.alwaysOn &&
+    fun blocks(pkg: String?) = pkg != null && flow.value.locked && pkg != app.packageName && pkg !in flow.value.alwaysOn && pkg !in FINDERS &&
         (isNew(pkg) || flow.value.isBlocked(pkg, ::isApp) && pkg !in neverBlock())
 
     /** Android names a floating video's window after its app, but doesn't say which app it is. If unsure, leave it be. */
@@ -426,19 +445,28 @@ object Repo {
     fun opening(pkg: String): Intent? = app.packageManager.getLaunchIntentForPackage(pkg)
         ?.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (pkg == cameraApp()) Intent.FLAG_ACTIVITY_CLEAR_TASK else 0)
 
-    /** On top of the island in every mode. */
-    fun firstApps() = listOfNotNull(phoneApp(), cameraApp())
+    /** On the home screen in every mode. In the car the camera moves to "Always On": it still opens, but doesn't invite you. */
+    fun firstApps() = listOfNotNull(phoneApp(), cameraApp().takeIf { !flow.value.isDriving })
 
-    /** What the island home screen offers, the same in every mode: the phone, the camera, and the apps you ticked for it. */
+    /** What opens when you tap the time. */
+    fun clockApp() = handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)).firstOrNull(::isApp)
+
+    /** What the home screen offers, the same in every mode: the phone, the camera, and the apps you ticked for it. */
     fun openApps(): List<String> {
         return (firstApps() + flow.value.open).distinct().filter { isApp(it) && !blocks(it) }
     }
 
-    /** What else can be opened: your Always On apps, the clock and this app. The island keeps them under "Always On", so they don't crowd the ones you ticked. */
-    fun alwaysOnApps() = (flow.value.alwaysOn + handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)) + app.packageName).filter(::isApp) - openApps().toSet()
+    /** What else can be opened: your Always On apps, the clock and this app. The home screen keeps them under "Always On", so they don't crowd the ones you ticked. */
+    fun alwaysOnApps() = (flow.value.alwaysOn + handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)) + listOfNotNull(cameraApp()) + app.packageName).filter(::isApp) - openApps().toSet()
 
     fun apps() = app.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { it.activityInfo.packageName }.toSet()
+
+    /**
+     * For finding a lost phone, or being told that someone lost something: Google's Find Hub, Samsung Find, and Find My Mobile.
+     * They always work and are never silenced, but nobody opens them to pass the time, so they're in no list.
+     */
+    private val FINDERS = setOf("com.google.android.apps.adm", "com.samsung.android.app.find", "com.samsung.android.fmm")
 
     /** Apps that must always work: home screen, phone calls, the camera, alarms, keyboards and this app itself. Settings has its own rule in [Cover]. */
     fun neverBlock(): Set<String> {
@@ -451,6 +479,7 @@ object Repo {
             app.getSystemService(TelecomManager::class.java)?.systemDialerPackage?.let(::add)
             app.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { add(it.packageName) }
             cameraApp()?.let(::add)
+            addAll(FINDERS)
             addAll(handlers(Intent(AlarmClock.ACTION_SHOW_ALARMS)))
             addAll(homeScreens())
         }

@@ -799,18 +799,59 @@ class CoreTest {
         assertFalse(s.reconcile(at("2026-12-22T08:01"), utc).locked)
     }
 
-    @Test fun sleepIsKnownByWhatItWasMadeFrom() {
+    @Test fun aQuietModeIsQuietWheneverItIsOn() {
         val night = at("2026-12-22T03:00"); val s = base.added(Suggestion.SLEEP, "n").run { copy(modes = modes.map { if (it.id == "n") it.copy(name = "Night night", draft = false) else it }, schedules = listOf(Suggestion.SLEEP.schedule("n"))) }
-        assertNull("not on yet", s.reconcile(at("2026-12-21T21:59"), utc).asleep(at("2026-12-21T21:59"), utc))
+        assertTrue("a new Sleep comes that way", s.mode("n").run { quiet && dark && !gray })
+        assertFalse("not on yet", s.reconcile(at("2026-12-21T21:59"), utc).quietNow(at("2026-12-21T21:59"), utc))
         val on = s.reconcile(night, utc)
-        assertEquals("Night night", on.asleep(night, utc)?.name)
-        assertEquals("a timed unlock is still night", "Night night", on.unlockForNow(night).asleep(night, utc)?.name)
-        assertNull("ended for tonight", on.unlock().reconcile(night, utc).asleep(night, utc))
-        assertNotNull("in the car too", on.copy(cars = listOf(Car("C", "Car", DRIVING)), drivingFilled = true).connect(setOf("C"), night, utc).asleep(night, utc))
+        assertTrue(on.quietNow(night, utc)); assertTrue(on.darkNow(night, utc))
+        assertTrue("a timed unlock is still night", on.unlockForNow(night).quietNow(night, utc))
+        assertFalse("ended for tonight", on.unlock().reconcile(night, utc).quietNow(night, utc))
+        assertTrue("in the car too", on.copy(cars = listOf(Car("C", "Car", DRIVING)), drivingFilled = true).connect(setOf("C"), night, utc).quietNow(night, utc))
         val own = base.addMode(null, "m", "Sleep").editMode("m") { it.copy(draft = false) }.lock(night, "m")
-        assertNull("one of your own only shares the name", own.asleep(night, utc))
+        assertFalse("one of your own starts without", own.quietNow(night, utc))
+        own.editMode("m") { it.copy(quiet = true, gray = true) }.let { assertTrue(it.quietNow(night, utc)); assertFalse(it.darkNow(night, utc)); assertTrue(it.grayNow) }
+        assertTrue("any mode, not only Sleep", s.editMode("n") { it.copy(quiet = false) }.reconcile(night, utc).run { !quietNow(night, utc) && darkNow(night, utc) })
         val old = State.fromJson(base.copy(modes = listOf(Mode("o", "Sleep", setOf("a")))).toJson()).editMode("o") { it.copy(name = "Bed") }
         assertTrue("older ones keep it once renamed", State.fromJson(old.toJson()).mode("o").isSleep)
+    }
+
+    /** Up to 0.32, Do Not Disturb and black and white were settings of Sleep alone. */
+    @Test fun oldNightSettingsMoveToSleep() {
+        val old = org.json.JSONObject(base.copy(modes = listOf(Mode("d", "Daytime", setOf("a"), Suggestion.SIMPLE.name), Mode("n", "Bed", setOf("a"), Suggestion.SLEEP.name))).toJson()).apply {
+            getJSONArray("modes").let { m -> for (i in 0 until m.length()) for (k in listOf("quiet", "dark", "gray")) m.getJSONObject(i).remove(k) }
+            put("night", true); put("gray", true)
+        }
+        val s = State.fromJson(old.toString())
+        assertEquals(listOf(false, false), s.mode("d").run { listOf(quiet, gray) }); assertEquals(listOf(true, true), s.mode("n").run { listOf(quiet, gray) })
+        assertEquals(s, State.fromJson(s.toJson()))
+    }
+
+    @Test fun aWifiPasswordPageStaysOpenAndNoOther() {
+        fun page(name: String) = android.content.ComponentName("com.android.settings", "com.android.settings.$name")
+        val sub = page("SubSettings"); val wifi = page("Settings\$WifiSettingsActivity")
+        Cover.WifiPath().run { assertFalse("from nowhere", opens(sub, 1)) }
+        Cover.WifiPath().run { opens(wifi, 1); assertTrue(opens(sub, 2)); assertTrue("still the same page", opens(sub, 2)); assertFalse("one page further", opens(sub, 3)) }
+        Cover.WifiPath().run { opens(wifi, 1); opens(android.content.ComponentName("com.example", "com.example.Main"), 2); assertFalse("by way of another app", opens(sub, 3)) }
+        Cover.WifiPath().run { opens(wifi, 1); assertFalse(opens(page("Settings"), 2)); assertFalse(opens(sub, 3)) }
+    }
+
+    @Test fun samsungGetsARoutineItCanRead() {
+        for (e in Samsung.Effect.entries) {
+            val file = Samsung.file(e)
+            val head = org.json.JSONObject(String(file, 0, 512).trimEnd('\u0000')); val size = head.getInt("body_size")
+            val body = org.json.JSONObject(String(file, 512, size))
+            assertEquals(e.routine, body.getString("name")); assertEquals(1, body.getJSONArray("actions").length())
+            assertEquals("manual_execute", body.getJSONArray("conditions").getJSONObject(0).getString("tag"))
+            assertEquals(file.size, 512 + size + head.getInt("footer_size"))
+            org.json.JSONObject(String(file, 512 + size, head.getInt("footer_size")))
+        }
+    }
+
+    @Test fun onlyAnEmptyTagIsEmpty() {
+        val note = tagNote("io.github.skerryapp.skerry")
+        assertTrue(isEmpty(null)); assertFalse(isEmpty(note)); assertTrue(note.byteArrayLength < 60)
+        assertTrue(isEmpty(android.nfc.NdefMessage(android.nfc.NdefRecord(android.nfc.NdefRecord.TNF_EMPTY, null, null, null))))
     }
 
     @Test fun anEmergencyUnlockHasToBeTyped() {

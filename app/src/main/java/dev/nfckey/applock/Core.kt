@@ -58,6 +58,12 @@ data class Mode(
     val draft: Boolean = false,
     /** From up to 0.11, when a mode could list what to block instead. See [State.openLists]. */
     val oldBlocked: Set<String>? = null,
+    /** While it's on: Do Not Disturb, see [Night]. Up to 0.32 only Sleep could have these three. */
+    val quiet: Boolean = false,
+    /** While it's on: a dark screen, see [Dark]. */
+    val dark: Boolean = false,
+    /** While it's on: no colors on the whole phone, see [Gray]. */
+    val gray: Boolean = false,
 ) {
     fun without(pkg: String) = copy(allowed = allowed - pkg)
     fun pick(apps: Set<String>) = copy(allowed = apps, draft = draft && id != DRIVING && id != LISTENING)
@@ -156,10 +162,7 @@ data class State(
     val pauseApps: Set<String> = emptySet(),
     /** Your own ideas for something else to do, shown one at a time during that moment, together with [Ideas]. */
     val toDo: List<String> = emptyList(),
-    /** No colors on the whole phone during Sleep. See [Gray]. */
-    val gray: Boolean = false,
-    /** Do Not Disturb while Sleep is on, and who can still call then. See [Night]. */
-    val night: Boolean = false,
+    /** Who can still call during any mode with Do Not Disturb. */
     val nightCalls: Callers = Callers.FAVORITES,
     /** Labs: how long some apps may be open each day, sorted by app. */
     val limits: List<Limit> = emptyList(),
@@ -175,8 +178,14 @@ data class State(
     val active get() = locked || pause != null
     val island get() = islandHome && locked
 
-    /** The ready-made Sleep, by whatever name, while it is on. A timed unlock in the middle of it is still night. */
-    fun asleep(now: Long, zone: ZoneId) = (reasons + paused(now, zone)).map { mode(it.mode) }.find { it.isSleep }
+    /** The modes that are on, for what else they do to the phone. A timed unlock in the middle of one, or a drive, doesn't end that. */
+    private fun modesOn(now: Long, zone: ZoneId): List<Mode> {
+        val all = (if (locked) reasons else paused(now, zone)).filter { it.id != DRIVING_REASON }
+        val (devices, rest) = all.partition { it.connected }
+        return outing(rest).ifEmpty { giveWay(rest) }.ifEmpty { devices }.map { mode(it.mode) }
+    }
+    fun quietNow(now: Long, zone: ZoneId) = modesOn(now, zone).any { it.quiet }
+    fun darkNow(now: Long, zone: ZoneId) = modesOn(now, zone).any { it.dark }
 
     /** Notes the time zone and the apps on the phone at the start of a stretch of locking. */
     fun track(phoneZone: String, apps: () -> Set<String>) = when {
@@ -302,7 +311,7 @@ data class State(
     private val adding get() = if (hideaway || isDriving) emptyList() else devices
 
     /** In the car the colors come back: a map needs them. */
-    val grayNow get() = gray && !isDriving && main.any { mode(it.mode).isSleep }
+    val grayNow get() = !isDriving && main.any { mode(it.mode).gray }
 
     val isDriving get() = reasons.any { it.id == DRIVING_REASON }
 
@@ -574,7 +583,7 @@ data class State(
         .put("connected", JSONArray(connected.sorted()))
         .put("schedules", JSONArray(schedules.map { it.toJson() }))
         .put("cars", JSONArray(cars.map { JSONObject().put("address", it.address).put("name", it.name).put("mode", it.mode).put("offUntil", it.offUntil) }))
-        .put("waitUntil", waitUntil).put("autoOff", autoOff).put("night", night).put("nightCalls", nightCalls.name).put("known", JSONArray(known.sorted())).put("zone", zone).put("islandHome", islandHome).put("pauseApps", JSONArray(pauseApps.sorted())).put("toDo", JSONArray(toDo)).put("gray", gray)
+        .put("waitUntil", waitUntil).put("autoOff", autoOff).put("nightCalls", nightCalls.name).put("known", JSONArray(known.sorted())).put("zone", zone).put("islandHome", islandHome).put("pauseApps", JSONArray(pauseApps.sorted())).put("toDo", JSONArray(toDo))
         .put("limits", JSONArray(limits.map { JSONObject().put("app", it.app).put("minutes", it.minutes).put("next", it.next ?: -1).put("from", it.from).put("added", it.added) })).put("extraTime", JSONObject(extraTime)).put("limitsOffUntil", limitsOffUntil).put("alwaysOn", JSONArray(alwaysOn.sorted()))
         .put("emergencyMonth", emergencyMonth).put("emergencyUsed", emergencyUsed)
         .put("keys", JSONArray(keys.map {
@@ -583,7 +592,7 @@ data class State(
 
     companion object {
         private fun json(m: Mode) = JSONObject().put("id", m.id).put("name", m.name).put("allowOnly", m.oldBlocked == null)
-            .put("allowed", JSONArray(m.allowed.sorted())).put("suggestion", m.suggestion).put("mostOpen", m.mostOpen).put("draft", m.draft)
+            .put("allowed", JSONArray(m.allowed.sorted())).put("suggestion", m.suggestion).put("mostOpen", m.mostOpen).put("draft", m.draft).put("quiet", m.quiet).put("dark", m.dark).put("gray", m.gray)
             .put("blocked", m.oldBlocked?.let { JSONArray(it.sorted()) })
         private fun json(r: Reason) = JSONObject().put("id", r.id).put("label", r.label).put("until", r.until ?: 0L).put("mode", r.mode).put("chosen", r.chosen ?: 0L)
         private fun reason(o: JSONObject) =
@@ -594,22 +603,28 @@ data class State(
         private fun <T> JSONObject.objects(name: String, read: (JSONObject) -> T) = list(name) { a, i -> read(a.getJSONObject(i)) }
         private fun JSONObject.strings(name: String) = list(name) { a, i -> a.getString(i) }.toSet()
 
+        private fun read(m: JSONObject, id: String, name: String): Mode {
+            // Sleep has to be known as such, also once you rename it. Older ones only went by name.
+            val made = m.optString("suggestion").ifEmpty { if (name == Suggestion.SLEEP.title) Suggestion.SLEEP.name else "" }
+            if (m.optBoolean("allowOnly")) return Mode(id, name, m.strings("allowed"), made, m.optBoolean("mostOpen"), m.optBoolean("draft"))
+            // Up to 0.11 a mode could list what it blocks. With nothing ticked there, it did nothing.
+            val blocked = m.strings("blocked")
+            return when {
+                blocked.isNotEmpty() -> Mode(id, name, suggestion = made, oldBlocked = blocked)
+                name.isEmpty() -> FIRST
+                // In 0.10 one tap turned Stranded, now Hideaway, into a mode that blocks nothing.
+                made == "STRANDED" && name == "Stranded" && m.strings("allowed").isEmpty() -> Mode(id, name, suggestion = made)
+                else -> Mode(id, name, suggestion = made, draft = true)
+            }
+        }
+
         /** Anything missing gets a default, so settings saved by older versions still load. */
         fun fromJson(s: String): State {
             val o = JSONObject(s)
-            fun mode(m: JSONObject, id: String, name: String): Mode {
-                // Sleep has to be known as such, also once you rename it. Older ones only went by name.
-                val made = m.optString("suggestion").ifEmpty { if (name == Suggestion.SLEEP.title) Suggestion.SLEEP.name else "" }
-                if (m.optBoolean("allowOnly")) return Mode(id, name, m.strings("allowed"), made, m.optBoolean("mostOpen"), m.optBoolean("draft"))
-                // Up to 0.11 a mode could list what it blocks. With nothing ticked there, it did nothing.
-                val blocked = m.strings("blocked")
-                return when {
-                    blocked.isNotEmpty() -> Mode(id, name, suggestion = made, oldBlocked = blocked)
-                    name.isEmpty() -> FIRST
-                    // In 0.10 one tap turned Stranded, now Hideaway, into a mode that blocks nothing.
-                    made == "STRANDED" && name == "Stranded" && m.strings("allowed").isEmpty() -> Mode(id, name, suggestion = made)
-                    else -> Mode(id, name, suggestion = made, draft = true)
-                }
+            fun mode(m: JSONObject, id: String, name: String) = read(m, id, name).let { made ->
+                // Up to 0.32 they were for Sleep alone. For the dark screen, see [Repo.init].
+                if (m.has("quiet")) made.copy(quiet = m.optBoolean("quiet"), dark = m.optBoolean("dark"), gray = m.optBoolean("gray"))
+                else if (made.isSleep) made.copy(quiet = o.optBoolean("night"), gray = o.optBoolean("gray")) else made
             }
             return State(
                 reasons = o.objects("reasons", ::reason),
@@ -634,7 +649,7 @@ data class State(
                 listeningFilled = o.optBoolean("listeningFilled"),
                 // In 0.7 each mode had its own switch, called "calm".
                 islandHome = o.optBoolean("islandHome", o.objects("modes") { it.optBoolean("calm") }.any { it }),
-                pauseApps = o.strings("pauseApps"), toDo = o.optJSONArray("toDo")?.let { a -> List(a.length(), a::getString) }.orEmpty(), gray = o.optBoolean("gray"), night = o.optBoolean("night"), nightCalls = Callers.entries.find { it.name == o.optString("nightCalls") } ?: Callers.FAVORITES,
+                pauseApps = o.strings("pauseApps"), toDo = o.optJSONArray("toDo")?.let { a -> List(a.length(), a::getString) }.orEmpty(), nightCalls = Callers.entries.find { it.name == o.optString("nightCalls") } ?: Callers.FAVORITES,
                 limits = o.objects("limits") { Limit(it.getString("app"), it.getInt("minutes"), it.getInt("next").takeIf { n -> n >= 0 }, it.getLong("from"), it.optLong("added")) },
                 extraTime = o.optJSONObject("extraTime")?.let { e -> e.keys().asSequence().associateWith(e::getLong) }.orEmpty(), limitsOffUntil = o.optLong("limitsOffUntil"),
             ).let { if (o.has("driving")) it else it.buildInDriving() }.let { if (o.has("listening")) it else it.buildInHeadphones() }

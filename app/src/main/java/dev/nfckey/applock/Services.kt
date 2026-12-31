@@ -31,6 +31,9 @@ class BlockerService : AccessibilityService() {
 
     /** The screen in front: its app, and its class within that app. */
     private var front: ComponentName? = null
+    /** Whether [front] is the page of Settings that asks for a Wi-Fi password. */
+    private var wifi = false
+    private val path = Cover.WifiPath()
 
     /** While the phone is on: start and end locks on time, even inside an app that is already open. */
     private val clock = object : Runnable {
@@ -38,9 +41,12 @@ class BlockerService : AccessibilityService() {
             handler.postDelayed(this, 10_000)
             Trouble.guard("the clock") {
                 Repo.tick()
+                look()
+            }
+            // Apart, so that trouble with these never keeps the apps from being looked at.
+            Trouble.guard("the clock") {
                 Backup.stillHere(this@BlockerService)
                 Usage.collectDaily(this@BlockerService)
-                look()
             }
         }
     }
@@ -60,7 +66,7 @@ class BlockerService : AccessibilityService() {
     private fun look() {
         if (!Repo.agreed) return
         if (front?.className == PauseActivity::class.java.name) Breather.through?.let { front = ComponentName(it, "") }
-        front?.let { Cover.check(this, it) }
+        front?.let { Cover.check(this, it, wifi = wifi) }
         clearOthers()
     }
 
@@ -108,9 +114,13 @@ class BlockerService : AccessibilityService() {
         val source = ComponentName(event.packageName?.toString() ?: return, event.className?.toString() ?: return)
         // Keyboards, pop-ups and chat bubbles also send this event; only a full screen changes what is in front.
         val fullScreen = runCatching { packageManager.getActivityInfo(source, 0) }.isSuccess
-        if (fullScreen) front = source
+        if (fullScreen) {
+            if (front?.packageName != source.packageName) Breather.left()
+            front = source
+            wifi = path.opens(source, event.windowId)
+        }
         Repo.tick()
-        if (fullScreen || !Repo.state.value.strict) Cover.check(this, source, fullScreen)
+        if (fullScreen || !Repo.state.value.strict) Cover.check(this, source, fullScreen, wifi && source.packageName == front?.packageName)
     }
 
     override fun onInterrupt() {}

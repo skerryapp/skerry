@@ -13,7 +13,7 @@ private const val APP = BuildConfig.APP_NAME
 
 /** Says in full what [BlockerService] sees and does, so change them together. The form for Google Play says the same. */
 val ACCESS = "$APP uses it to see which apps are on your screen, so it can cover the ones you've blocked, " +
-    (if (BuildConfig.PLAY) "close floating videos and split screens, and show the island. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock, except for Wi-Fi." else "close floating videos and split screens, keep Settings closed during a lock, except for Wi-Fi, and show the island.") +
+    (if (BuildConfig.PLAY) "close floating videos and split screens, and show the simple home screen. If you turn on \"$PROTECTION\", it also keeps Settings closed during a lock, except for Wi-Fi." else "close floating videos and split screens, keep Settings closed during a lock, except for Wi-Fi, and show the simple home screen.") +
     " If you turn on \"$PAUSE\" or \"$LIMITS\", it also notices when you open the apps you chose for that.\n\n" +
     "It doesn't look at what is in your apps. Nothing is collected or shared, and nothing leaves your phone."
 
